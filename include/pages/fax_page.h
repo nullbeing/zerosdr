@@ -65,9 +65,10 @@ private:
     std::atomic<bool> running_{false};
     bool sdr_ready_ = false;
 
-    // XSQ Guangzhou publishes 16826.3 kHz. The operator tunes with Left/Right
-    // until the 1900 Hz subcarrier meter peaks.
-    uint32_t frequency_hz_ = 16826300;
+    // Radiofax is USB: the published frequency is the 1900 Hz subcarrier, so
+    // the receiver (and this page) tunes 1.9 kHz below it. XSQ Guangzhou
+    // publishes 16826.3 kHz -> 16824.4 kHz here.
+    uint32_t frequency_hz_ = 16824400;
     int gain_tenths_ = 402;
     bool agc_ = false;
     bool help_visible_ = false;

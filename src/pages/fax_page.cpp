@@ -74,7 +74,7 @@ void FaxPage::loadConfig() {
     gain_tenths_ = static_cast<int>(std::lround(gain * 10.0));
     agc_ = fax.value("agc", agc_);
     if (frequency_hz_ < 100000u || frequency_hz_ > 30000000u) {
-        frequency_hz_ = 16826300;
+        frequency_hz_ = 16824400;
     }
 }
 
@@ -138,7 +138,7 @@ void FaxPage::onEnter() {
 
 void FaxPage::onExit() {
     std::cout << "FaxPage: Exiting fax mode" << std::endl;
-    if (saved_ || frequency_hz_ != 16826300u) {
+    if (saved_ || frequency_hz_ != 16824400u) {
         auto& data = AppConfig::instance().data();
         if (!data.contains("fax") || !data["fax"].is_object()) {
             data["fax"] = nlohmann::json::object();

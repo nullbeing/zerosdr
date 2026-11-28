@@ -168,7 +168,7 @@ void FaxUIRenderer::renderHelp() {
     for (int i = 0; i < 8; ++i) {
         drawSmall(18, 48 + i * 11, lines[i], i < 6 ? kText : kDim);
     }
-    drawSmall(18, 136, "TUNE UNTIL THE 1900Hz METER PEAKS", kDim);
+    drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);
 }
 
 void FaxUIRenderer::renderDialog(const char* title, const char* message,
