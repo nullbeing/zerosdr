@@ -1,0 +1,384 @@
+#include "wefax/wefax_decoder.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace wefax {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+float clamp01(float v) {
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+// Normalised Goertzel energy: 1.0 for a pure tone at `freq_hz`.
+float toneRatio(const float* samples, size_t count, double freq_hz,
+                double sample_rate) {
+    if (count == 0) return 0.0f;
+    const double w = 2.0 * kPi * freq_hz / sample_rate;
+    const double coeff = 2.0 * std::cos(w);
+    double s1 = 0.0;
+    double s2 = 0.0;
+    double total = 0.0;
+    for (size_t i = 0; i < count; ++i) {
+        const double v = samples[i];
+        total += v * v;
+        const double s0 = v + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    if (total < 1e-9) return 0.0f;
+    const double power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+    const double ratio = 2.0 * power / (static_cast<double>(count) * total);
+    return static_cast<float>(std::clamp(ratio, 0.0, 1.0));
+}
+
+struct Biquad {
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
+
+    void lowPass(double cutoff_hz, double sample_rate, double q = 0.7071) {
+        const double w0 = 2.0 * kPi * cutoff_hz / sample_rate;
+        const double alpha = std::sin(w0) / (2.0 * q);
+        const double cosw = std::cos(w0);
+        const double a0 = 1.0 + alpha;
+        b0 = static_cast<float>((1.0 - cosw) / 2.0 / a0);
+        b1 = static_cast<float>((1.0 - cosw) / a0);
+        b2 = b0;
+        a1 = static_cast<float>(-2.0 * cosw / a0);
+        a2 = static_cast<float>((1.0 - alpha) / a0);
+        x1 = x2 = y1 = y2 = 0.0f;
+    }
+
+    float process(float x) {
+        const float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1;
+        x1 = x;
+        y2 = y1;
+        y1 = y;
+        return y;
+    }
+};
+
+}  // namespace
+
+struct Decoder::Impl {
+    Config cfg;
+    State state = State::Idle;
+
+    double nco_phase = 0.0;
+    double nco_step = 0.0;
+    float nco_cos = 1.0f;
+    float nco_sin = 0.0f;
+    // Eighth-order low-pass after the mixer. It must remove the negative
+    // frequency image at -(2*1900 + deviation) ~ -3.4 kHz, otherwise the
+    // discriminator sees a phase-perturbed tone and the video is wrong.
+    static constexpr int kFilterStages = 4;
+    Biquad lpf_i[kFilterStages];
+    Biquad lpf_q[kFilterStages];
+    std::complex<float> previous{0.0f, 0.0f};
+    int decim_count = 0;
+
+    float video = 0.0f;
+    float video_smooth = 0.0f;
+    float start_tone = 0.0f;
+    float stop_tone = 0.0f;
+    float subcarrier = 0.0f;
+
+    std::vector<float> block;  // tone detection window (48 kHz)
+    size_t block_fill = 0;
+
+    uint64_t samples_in = 0;
+    uint64_t samples_dev = 0;
+    uint64_t line_samples = 6000;  // 12 kHz / 2 Hz line rate
+    uint64_t line_anchor = 0;
+    uint64_t line_index = 0;  // phasing lines seen / image lines emitted
+
+    bool phasing_locked = false;
+    bool edge_armed = false;
+    float last_edge_video = 0.0f;
+    uint64_t phasing_white = 0;
+    uint64_t phasing_samples = 0;
+    uint64_t tone_end_sample = 0;
+
+    std::vector<uint8_t> image;
+    int height = 0;
+
+    int start_run = 0;
+    int silence_run = 0;
+    int stop_run = 0;
+
+    // Streaming image line accumulator.
+    uint64_t line_cursor = 0;
+    int pixel = 0;
+    float pixel_sum = 0.0f;
+    int pixel_count = 0;
+
+    void startImage(uint64_t anchor) {
+        state = State::Image;
+        line_anchor = anchor;
+        line_cursor = anchor;
+        line_index = 0;
+        height = 0;
+        pixel = 0;
+        pixel_sum = 0.0f;
+        pixel_count = 0;
+    }
+
+    void finish() {
+        state = State::Done;
+    }
+
+    void emitPixel(uint8_t value) {
+        if (height >= cfg.max_lines) return;
+        image[static_cast<size_t>(height) * cfg.width + pixel] = value;
+    }
+
+    void commitPixel(float value) {
+        if (pixel < 0 || pixel >= cfg.width) return;
+        const int v = static_cast<int>(clamp01(value) * 255.0f + 0.5f);
+        emitPixel(static_cast<uint8_t>(v));
+    }
+
+    void advanceLine() {
+        // Finish the last partial pixel.
+        if (pixel_count > 0 && pixel < cfg.width) {
+            commitPixel(pixel_sum / pixel_count);
+        }
+        ++height;
+        pixel = 0;
+        pixel_sum = 0.0f;
+        pixel_count = 0;
+        line_anchor += line_samples;
+        line_cursor = line_anchor;
+        if (height >= cfg.max_lines) finish();
+    }
+
+    void processVideoSample(float v) {
+        video = v;
+        video_smooth += 0.55f * (v - video_smooth);
+        const float level = video_smooth;
+
+        // Edge detector for the phasing pulse (white at the line start).
+        // Lock onto the first pulse after the start tone; later pulses are
+        // part of the regular line clock and must not move the anchor.
+        if (state == State::Phasing) {
+            if (level < 0.3f) edge_armed = true;
+            if (!phasing_locked && edge_armed && level > 0.6f) {
+                phasing_locked = true;
+                edge_armed = false;
+                line_anchor = samples_dev;
+                line_index = 0;
+                phasing_white = 0;
+                phasing_samples = 0;
+            }
+        }
+
+        if (state == State::Phasing) {
+            if (!phasing_locked) return;
+            ++phasing_samples;
+            if (level > 0.5f) ++phasing_white;
+            if (samples_dev - line_anchor >= line_samples) {
+                const float white =
+                    static_cast<float>(phasing_white) /
+                    static_cast<float>(phasing_samples);
+                line_anchor += line_samples;
+                ++line_index;
+                phasing_white = 0;
+                phasing_samples = 0;
+                // The end-of-phasing line is solid white; the chart follows.
+                if (line_index >= 3 && white > 0.8f) {
+                    startImage(line_anchor);
+                }
+            }
+            return;
+        }
+
+        if (state == State::Image) {
+            while (samples_dev - line_cursor >= line_samples) {
+                advanceLine();
+                if (state != State::Image) return;
+            }
+            const uint64_t pos = samples_dev - line_cursor;
+            const int px = static_cast<int>(
+                pos * static_cast<uint64_t>(cfg.width) / line_samples);
+            if (px != pixel) {
+                if (pixel_count > 0 && pixel < cfg.width) {
+                    commitPixel(pixel_sum / pixel_count);
+                }
+                pixel = std::min(px, cfg.width - 1);
+                pixel_sum = 0.0f;
+                pixel_count = 0;
+            }
+            pixel_sum += level;
+            ++pixel_count;
+        }
+    }
+};
+
+Decoder::Decoder() : impl_(std::make_unique<Impl>()) {}
+Decoder::~Decoder() = default;
+
+bool Decoder::init(const Config& config) {
+    impl_->cfg = config;
+    if (impl_->cfg.audio_rate < 8000.0 || impl_->cfg.width < 1 ||
+        impl_->cfg.lines_per_minute < 1) {
+        return false;
+    }
+    const double dev_rate = impl_->cfg.audio_rate / 4.0;
+    impl_->line_samples = static_cast<uint64_t>(
+        std::lround(dev_rate * 60.0 / impl_->cfg.lines_per_minute));
+    impl_->nco_step = 2.0 * kPi * impl_->cfg.subcarrier_hz /
+                      impl_->cfg.audio_rate;
+    for (int i = 0; i < Impl::kFilterStages; ++i) {
+        impl_->lpf_i[i].lowPass(1700.0, impl_->cfg.audio_rate);
+        impl_->lpf_q[i].lowPass(1700.0, impl_->cfg.audio_rate);
+    }
+    impl_->block.assign(480, 0.0f);  // 10 ms at 48 kHz
+    impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
+                            impl_->cfg.max_lines,
+                        0);
+    impl_->state = State::Idle;
+    return true;
+}
+
+void Decoder::reset() {
+    const Config cfg = impl_->cfg;
+    init(cfg);
+}
+
+void Decoder::startNow() {
+    // Manual start: begin on the next video sample. The operator presses Enter
+    // during a chart, so an arbitrary line offset is acceptable for a first
+    // look; R resets and waits for the next start tone.
+    reset();
+    Impl& s = *impl_;
+    s.state = State::Image;
+    s.line_anchor = s.samples_dev;
+    s.line_cursor = s.samples_dev;
+    s.height = 0;
+    s.pixel = 0;
+    s.pixel_sum = 0.0f;
+    s.pixel_count = 0;
+}
+
+void Decoder::process(const int16_t* samples, size_t count) {
+    if (samples == nullptr || count == 0) return;
+    Impl& s = *impl_;
+
+    for (size_t i = 0; i < count; ++i) {
+        const float x = static_cast<float>(samples[i]) / 32768.0f;
+
+        // --- 300 / 450 / 1900 Hz tone detection on the raw audio ---
+        s.block[s.block_fill++] = x;
+        if (s.block_fill == s.block.size()) {
+            s.start_tone = toneRatio(s.block.data(), s.block.size(), 300.0,
+                                     s.cfg.audio_rate);
+            s.stop_tone = toneRatio(s.block.data(), s.block.size(), 450.0,
+                                    s.cfg.audio_rate);
+            s.subcarrier = toneRatio(s.block.data(), s.block.size(),
+                                     s.cfg.subcarrier_hz, s.cfg.audio_rate);
+            s.block_fill = 0;
+
+            if (s.start_tone > 0.30f) {
+                if (++s.start_run >= 10 && s.state == State::Idle) {
+                    s.state = State::StartTone;
+                }
+                s.silence_run = 0;
+            } else {
+                s.start_run = 0;
+                if (s.state == State::StartTone) {
+                    if (++s.silence_run >= 3) {
+                        s.state = State::Phasing;
+                        s.tone_end_sample = s.samples_dev;
+                        s.phasing_locked = false;
+                        s.edge_armed = true;
+                        s.phasing_white = 0;
+                        s.phasing_samples = 0;
+                    }
+                }
+            }
+
+            if ((s.state == State::Image || s.state == State::Phasing) &&
+                s.stop_tone > 0.30f) {
+                if (++s.stop_run >= 20) s.finish();
+            } else {
+                s.stop_run = 0;
+            }
+
+            if (s.state == State::Phasing && !s.phasing_locked &&
+                s.samples_dev - s.tone_end_sample >
+                    static_cast<uint64_t>(s.cfg.audio_rate / 4 * 3 / 4)) {
+                // No phasing edge found; fall back to the current line.
+                s.startImage(s.samples_dev);
+            }
+        }
+
+        // --- 1900 Hz subcarrier -> video ---
+        s.nco_cos = static_cast<float>(std::cos(s.nco_phase));
+        s.nco_sin = static_cast<float>(std::sin(s.nco_phase));
+        s.nco_phase += s.nco_step;
+        if (s.nco_phase > 2.0 * kPi) s.nco_phase -= 2.0 * kPi;
+
+        const std::complex<float> mixed(x * s.nco_cos, -x * s.nco_sin);
+        float fi = mixed.real();
+        float fq = mixed.imag();
+        for (int stage = 0; stage < Impl::kFilterStages; ++stage) {
+            fi = s.lpf_i[stage].process(fi);
+            fq = s.lpf_q[stage].process(fq);
+        }
+        const std::complex<float> filtered(fi, fq);
+
+        if (++s.decim_count >= 4) {
+            s.decim_count = 0;
+            const std::complex<float> product =
+                filtered * std::conj(s.previous);
+            s.previous = filtered;
+            const float radians = std::atan2(product.imag(), product.real());
+            const float dev_hz =
+                radians * static_cast<float>(s.cfg.audio_rate / 4.0) /
+                static_cast<float>(2.0 * kPi);
+            const float v =
+                clamp01((dev_hz + static_cast<float>(s.cfg.deviation_hz)) /
+                        (2.0f * static_cast<float>(s.cfg.deviation_hz)));
+            s.samples_dev++;
+            s.processVideoSample(v);
+        }
+        ++s.samples_in;
+    }
+
+}
+
+State Decoder::state() const { return impl_->state; }
+
+const char* Decoder::stateName() const {
+    switch (impl_->state) {
+        case State::Idle: return "WAIT";
+        case State::StartTone: return "START";
+        case State::Phasing: return "PHASE";
+        case State::Image: return "IMAGE";
+        case State::Done: return "DONE";
+    }
+    return "?";
+}
+
+bool Decoder::hasImage() const { return impl_->height > 0; }
+
+int Decoder::width() const { return impl_->cfg.width; }
+
+int Decoder::height() const { return impl_->height; }
+
+const uint8_t* Decoder::pixels() const { return impl_->image.data(); }
+
+float Decoder::video() const { return impl_->video_smooth; }
+float Decoder::startTone() const { return impl_->start_tone; }
+float Decoder::stopTone() const { return impl_->stop_tone; }
+float Decoder::subcarrier() const { return impl_->subcarrier; }
+uint64_t Decoder::lineCount() const { return impl_->height; }
+
+}  // namespace wefax

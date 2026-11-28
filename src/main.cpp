@@ -6,6 +6,7 @@
 #include "ui/ais_ui_renderer.h"
 #include "ui/aprs_ui_renderer.h"
 #include "ui/acars_ui_renderer.h"
+#include "ui/fax_ui_renderer.h"
 #include "input_handler.h"
 #include "audio_output.h"
 #include "core/page_manager.h"
@@ -17,6 +18,7 @@
 #include "pages/ais_page.h"
 #include "pages/aprs_page.h"
 #include "pages/acars_page.h"
+#include "pages/fax_page.h"
 #include "app_config.h"
 #include "screenshot.h"
 #include "version.h"
@@ -108,6 +110,7 @@ int main(int argc, char* argv[]) {
     AisUIRenderer ais_ui(fb);
     AprsUIRenderer aprs_ui(fb);
     AcarsUIRenderer acars_ui(fb);
+    FaxUIRenderer fax_ui(fb);
 
     // Initialize keyboard input
     InputHandler input;
@@ -267,7 +270,10 @@ int main(int argc, char* argv[]) {
     auto acars_page = std::make_unique<AcarsPage>(fb, sdr, input, acars_ui);
     page_manager.registerPage(std::move(acars_page));
 
-    std::cout << "Starting main loop with " << 7 << " pages..." << std::endl;
+    auto fax_page = std::make_unique<FaxPage>(fb, sdr, input, fax_ui);
+    page_manager.registerPage(std::move(fax_page));
+
+    std::cout << "Starting main loop with " << 8 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

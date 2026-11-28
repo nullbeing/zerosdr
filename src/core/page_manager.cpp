@@ -467,17 +467,22 @@ void PageManager::openPageMenu() {
     int adsb_index = -1;
     int ais_index = -1;
     int aprs_index = -1;
+    int fax_index = -1;
     for (int i = 0; i < (int)pages_.size(); ++i) {
         if (std::strcmp(pages_[i]->getName(), "ADSB") == 0) adsb_index = i;
         if (std::strcmp(pages_[i]->getName(), "AIS") == 0) ais_index = i;
         if (std::strcmp(pages_[i]->getName(), "APRS") == 0) aprs_index = i;
+        if (std::strcmp(pages_[i]->getName(), "FAX") == 0) fax_index = i;
     }
 
-    // First row: SDR, Spectrum, RFI, ADSB, ACARS. AIS and APRS move to the
-    // second row, after the RADAR shortcut, so the first row keeps five
+    // First row: SDR, Spectrum, RFI, ADSB, ACARS. AIS, APRS and FAX move to
+    // the second row, after the RADAR shortcut, so the first row keeps five
     // tiles.
     for (int i = 0; i < (int)pages_.size(); ++i) {
-        if ((i == ais_index || i == aprs_index) && adsb_index >= 0) continue;
+        if ((i == ais_index || i == aprs_index || i == fax_index) &&
+            adsb_index >= 0) {
+            continue;
+        }
         page_menu_entries_.push_back({i, false, 0});
     }
     if (adsb_index >= 0) {
@@ -487,6 +492,9 @@ void PageManager::openPageMenu() {
         }
         if (aprs_index >= 0) {
             page_menu_entries_.push_back({aprs_index, false, 1});
+        }
+        if (fax_index >= 0) {
+            page_menu_entries_.push_back({fax_index, false, 1});
         }
     }
 

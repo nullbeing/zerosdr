@@ -1,0 +1,85 @@
+#ifndef FAX_PAGE_H
+#define FAX_PAGE_H
+
+#include "audio_demodulator.h"
+#include "core/ipage.h"
+#include "framebuffer.h"
+#include "input_handler.h"
+#include "sdr_controller.h"
+#include "ui/fax_ui_renderer.h"
+#include "wefax/wefax_decoder.h"
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+/**
+ * HF weather fax page.
+ *
+ * Takes the dongle, tunes 1.9 kHz below the published fax frequency (so the
+ * 1900 Hz subcarrier lands in the audio passband), demodulates AM/USB and
+ * feeds the audio to the WEFAX decoder. The decoded chart fills the screen
+ * and is written to a PNG when the stop tone ends the reception.
+ */
+class FaxPage : public IPage {
+public:
+    FaxPage(Framebuffer& fb, SDRController& sdr, InputHandler& input,
+            FaxUIRenderer& ui);
+    ~FaxPage() override;
+
+    bool init() override;
+    void cleanup() override;
+    void onEnter() override;
+    void onExit() override;
+    void update(float delta_time) override;
+    bool handleInput(AppKeyCode key) override;
+    const char* getName() const override { return "FAX"; }
+    const char* getDescription() const override {
+        return "HF Weather Fax";
+    }
+
+private:
+    void loadConfig();
+    bool startReceiver();
+    void stopReceiver();
+    void startDecodeThread();
+    void stopDecodeThread();
+    void decodeLoop();
+    void render();
+    void applyTune();
+    void saveImage();
+
+    Framebuffer& fb_;
+    SDRController& sdr_;
+    InputHandler& input_;
+    FaxUIRenderer& ui_;
+
+    wefax::Decoder decoder_;
+    AudioDemodulator demod_{288000, 48000};
+    std::mutex decoder_mutex_;
+
+    std::thread thread_;
+    std::atomic<bool> running_{false};
+    bool sdr_ready_ = false;
+
+    // XSQ Guangzhou publishes 16826.3 kHz. The operator tunes with Left/Right
+    // until the 1900 Hz subcarrier meter peaks.
+    uint32_t frequency_hz_ = 16826300;
+    int gain_tenths_ = 402;
+    bool agc_ = false;
+    bool help_visible_ = false;
+    bool saved_ = false;
+    std::string last_saved_;
+    std::string status_message_;
+
+    AppKeyCode held_tune_key_ = APPKEY_NONE;
+    float tune_repeat_accum_ = 0.0f;
+
+    std::vector<uint8_t> iq_samples_;
+    std::vector<int16_t> pcm_samples_;
+};
+
+#endif  // FAX_PAGE_H

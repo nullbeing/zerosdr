@@ -94,6 +94,7 @@ set(SOURCES
     src/pages/ais_page.cpp
     src/pages/aprs_page.cpp
     src/pages/acars_page.cpp
+    src/pages/fax_page.cpp
 
     # AIS
     src/ais/ais_decoder.cpp
@@ -105,6 +106,9 @@ set(SOURCES
     src/aprs/aprs_decoder.cpp
     src/aprs/aprs_store.cpp
     src/aprs/aprs_log.cpp
+
+    # HF weather fax
+    src/wefax/wefax_decoder.cpp
 
     # ACARS integration (external acarsdec subprocess)
     src/acars/acars_controller.cpp
@@ -128,6 +132,7 @@ set(SOURCES
     src/ui/ais_portrait.cpp
     src/ui/aprs_ui_renderer.cpp
     src/ui/acars_ui_renderer.cpp
+    src/ui/fax_ui_renderer.cpp
     src/ui/ttf_text.cpp
 
     # Hardware
@@ -264,6 +269,16 @@ target_include_directories(decimator_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(decimator_test PRIVATE ${M_LIB})
+
+# HF weather fax decoder test (development helper).
+add_executable(wefax_decoder_test
+    tests/wefax_decoder_test.cpp
+    src/wefax/wefax_decoder.cpp
+)
+target_include_directories(wefax_decoder_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(wefax_decoder_test PRIVATE ${M_LIB})
 
 # ACARS airport table lookup test (development helper).
 add_executable(acars_airports_test
