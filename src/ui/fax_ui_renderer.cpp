@@ -161,12 +161,14 @@ void FaxUIRenderer::renderHelp() {
         "LEFT/RIGHT  TUNE -/+ 100 HZ",
         "+/-     GAIN",
         "G       AGC ON/OFF",
+        "1-4     XSQ 4.2/8.4/12.6/16.8M",
+        "5-7     HLL2 7.4/9.2/13.6M",
         "H       CLOSE HELP",
         "TAB     PAGE MENU",
         "FN+P    SCREENSHOT",
     };
-    for (int i = 0; i < 8; ++i) {
-        drawSmall(18, 48 + i * 11, lines[i], i < 6 ? kText : kDim);
+    for (int i = 0; i < 10; ++i) {
+        drawSmall(18, 44 + i * 9, lines[i], i < 7 ? kText : kDim);
     }
     drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);
 }

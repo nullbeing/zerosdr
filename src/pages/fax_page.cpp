@@ -309,6 +309,33 @@ bool FaxPage::handleInput(AppKeyCode key) {
             render();
             return true;
         }
+        case APPKEY_1:
+        case APPKEY_2:
+        case APPKEY_3:
+        case APPKEY_4:
+        case APPKEY_5:
+        case APPKEY_6:
+        case APPKEY_7: {
+            // XSQ Guangzhou / HLL2 Seoul night and day channels, already
+            // shifted 1.9 kHz below the published subcarrier.
+            static const uint32_t kPresets[] = {
+                4197900,   // XSQ 4199.8
+                8410600,   // XSQ 8412.5
+                12627400,  // XSQ 12629.3
+                16824400,  // XSQ 16826.3
+                7431600,   // HLL2 7433.5
+                9163100,   // HLL2 9165
+                13568100,  // HLL2 13570
+            };
+            const int index = key - APPKEY_1;
+            if (index >= 0 && index < 7) {
+                frequency_hz_ = kPresets[index];
+                applyTune();
+                status_message_ = "PRESET";
+            }
+            render();
+            return true;
+        }
         case APPKEY_G:
             agc_ = !agc_;
             if (sdr_.isCapturing()) {
