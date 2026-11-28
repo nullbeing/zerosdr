@@ -138,6 +138,16 @@ void FaxPage::onEnter() {
 
 void FaxPage::onExit() {
     std::cout << "FaxPage: Exiting fax mode" << std::endl;
+    if (saved_ || frequency_hz_ != 16826300u) {
+        auto& data = AppConfig::instance().data();
+        if (!data.contains("fax") || !data["fax"].is_object()) {
+            data["fax"] = nlohmann::json::object();
+        }
+        data["fax"]["frequency"] = frequency_hz_;
+        data["fax"]["gain"] = gain_tenths_ / 10.0;
+        data["fax"]["agc"] = agc_;
+        AppConfig::instance().save();
+    }
     stopDecodeThread();
     if (sdr_.isCapturing()) sdr_.stopCapture();
     sdr_.close();
