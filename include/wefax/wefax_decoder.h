@@ -50,6 +50,13 @@ public:
     /** Processes mono 16-bit audio at Config::audio_rate. */
     void process(const int16_t* samples, size_t count);
 
+    /**
+     * Processes raw unsigned 8-bit IQ at `iq_rate` (e.g. 288 kHz from the
+     * RTL-SDR). This skips the intermediate audio demodulator, so the FM
+     * phase is not disturbed by its AGC or resampler.
+     */
+    void processIQ(const uint8_t* iq, size_t count, double iq_rate);
+
     State state() const;
     const char* stateName() const;
     bool hasImage() const;

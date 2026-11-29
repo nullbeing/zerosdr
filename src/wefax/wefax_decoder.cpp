@@ -71,6 +71,8 @@ struct Decoder::Impl {
     Config cfg;
     State state = State::Idle;
 
+    double input_rate = 48000.0;
+    int decim = 4;
     double nco_phase = 0.0;
     double nco_step = 0.0;
     float nco_cos = 1.0f;
@@ -90,7 +92,7 @@ struct Decoder::Impl {
     float stop_tone = 0.0f;
     float subcarrier = 0.0f;
 
-    std::vector<float> block;  // tone detection window (48 kHz)
+    std::vector<float> block;  // tone detection window (10 ms)
     size_t block_fill = 0;
 
     uint64_t samples_in = 0;
@@ -118,6 +120,105 @@ struct Decoder::Impl {
     int pixel = 0;
     float pixel_sum = 0.0f;
     int pixel_count = 0;
+
+    void configureInput(double rate) {
+        if (rate <= 0.0 || std::fabs(rate - input_rate) < 0.5) return;
+        input_rate = rate;
+        decim = std::max(1, static_cast<int>(std::lround(rate / 12000.0)));
+        nco_step = 2.0 * kPi * cfg.subcarrier_hz / rate;
+        nco_phase = 0.0;
+        nco_cos = 1.0f;
+        nco_sin = 0.0f;
+        decim_count = 0;
+        previous = std::complex<float>(0.0f, 0.0f);
+        for (int i = 0; i < kFilterStages; ++i) {
+            lpf_i[i].lowPass(1200.0, rate);
+            lpf_q[i].lowPass(1200.0, rate);
+        }
+        block.assign(static_cast<size_t>(std::lround(rate * 0.01)), 0.0f);
+        block_fill = 0;
+        start_run = 0;
+        silence_run = 0;
+        stop_run = 0;
+        start_tone = stop_tone = subcarrier = 0.0f;
+    }
+
+    void pushSample(float in_i, float in_q) {
+        // Tone detection uses the real (USB) component, even for IQ input.
+        block[block_fill++] = in_i;
+        if (block_fill == block.size()) {
+            start_tone = toneRatio(block.data(), block.size(), 300.0,
+                                   input_rate);
+            stop_tone = toneRatio(block.data(), block.size(), 450.0,
+                                  input_rate);
+            subcarrier = toneRatio(block.data(), block.size(),
+                                   cfg.subcarrier_hz, input_rate);
+            block_fill = 0;
+
+            if (start_tone > 0.30f) {
+                if (++start_run >= 10 && state == State::Idle) {
+                    state = State::StartTone;
+                }
+                silence_run = 0;
+            } else {
+                start_run = 0;
+                if (state == State::StartTone) {
+                    if (++silence_run >= 3) {
+                        state = State::Phasing;
+                        tone_end_sample = samples_dev;
+                        phasing_locked = false;
+                        edge_armed = true;
+                        phasing_white = 0;
+                        phasing_samples = 0;
+                    }
+                }
+            }
+
+            if ((state == State::Image || state == State::Phasing) &&
+                stop_tone > 0.30f) {
+                if (++stop_run >= 20) finish();
+            } else {
+                stop_run = 0;
+            }
+
+            if (state == State::Phasing && !phasing_locked &&
+                samples_dev - tone_end_sample >
+                    static_cast<uint64_t>(input_rate / 4 * 3 / 4)) {
+                startImage(samples_dev);
+            }
+        }
+
+        nco_cos = static_cast<float>(std::cos(nco_phase));
+        nco_sin = static_cast<float>(std::sin(nco_phase));
+        nco_phase += nco_step;
+        if (nco_phase > 2.0 * kPi) nco_phase -= 2.0 * kPi;
+
+        const std::complex<float> mixed(in_i * nco_cos + in_q * nco_sin,
+                                        in_q * nco_cos - in_i * nco_sin);
+        float fi = mixed.real();
+        float fq = mixed.imag();
+        for (int stage = 0; stage < kFilterStages; ++stage) {
+            fi = lpf_i[stage].process(fi);
+            fq = lpf_q[stage].process(fq);
+        }
+        const std::complex<float> filtered(fi, fq);
+
+        if (++decim_count >= decim) {
+            decim_count = 0;
+            const std::complex<float> product =
+                filtered * std::conj(previous);
+            previous = filtered;
+            const float radians = std::atan2(product.imag(), product.real());
+            const float dev_hz = radians * static_cast<float>(input_rate / decim) /
+                                 static_cast<float>(2.0 * kPi);
+            const float v =
+                clamp01((dev_hz + static_cast<float>(cfg.deviation_hz)) /
+                        (2.0f * static_cast<float>(cfg.deviation_hz)));
+            ++samples_dev;
+            processVideoSample(v);
+        }
+        ++samples_in;
+    }
 
     void startImage(uint64_t anchor) {
         state = State::Image;
@@ -236,8 +337,8 @@ bool Decoder::init(const Config& config) {
     impl_->nco_step = 2.0 * kPi * impl_->cfg.subcarrier_hz /
                       impl_->cfg.audio_rate;
     for (int i = 0; i < Impl::kFilterStages; ++i) {
-        impl_->lpf_i[i].lowPass(1700.0, impl_->cfg.audio_rate);
-        impl_->lpf_q[i].lowPass(1700.0, impl_->cfg.audio_rate);
+        impl_->lpf_i[i].lowPass(1000.0, impl_->cfg.audio_rate);
+        impl_->lpf_q[i].lowPass(1000.0, impl_->cfg.audio_rate);
     }
     impl_->block.assign(480, 0.0f);  // 10 ms at 48 kHz
     impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
@@ -269,89 +370,20 @@ void Decoder::startNow() {
 
 void Decoder::process(const int16_t* samples, size_t count) {
     if (samples == nullptr || count == 0) return;
-    Impl& s = *impl_;
-
+    impl_->configureInput(impl_->cfg.audio_rate);
     for (size_t i = 0; i < count; ++i) {
-        const float x = static_cast<float>(samples[i]) / 32768.0f;
-
-        // --- 300 / 450 / 1900 Hz tone detection on the raw audio ---
-        s.block[s.block_fill++] = x;
-        if (s.block_fill == s.block.size()) {
-            s.start_tone = toneRatio(s.block.data(), s.block.size(), 300.0,
-                                     s.cfg.audio_rate);
-            s.stop_tone = toneRatio(s.block.data(), s.block.size(), 450.0,
-                                    s.cfg.audio_rate);
-            s.subcarrier = toneRatio(s.block.data(), s.block.size(),
-                                     s.cfg.subcarrier_hz, s.cfg.audio_rate);
-            s.block_fill = 0;
-
-            if (s.start_tone > 0.30f) {
-                if (++s.start_run >= 10 && s.state == State::Idle) {
-                    s.state = State::StartTone;
-                }
-                s.silence_run = 0;
-            } else {
-                s.start_run = 0;
-                if (s.state == State::StartTone) {
-                    if (++s.silence_run >= 3) {
-                        s.state = State::Phasing;
-                        s.tone_end_sample = s.samples_dev;
-                        s.phasing_locked = false;
-                        s.edge_armed = true;
-                        s.phasing_white = 0;
-                        s.phasing_samples = 0;
-                    }
-                }
-            }
-
-            if ((s.state == State::Image || s.state == State::Phasing) &&
-                s.stop_tone > 0.30f) {
-                if (++s.stop_run >= 20) s.finish();
-            } else {
-                s.stop_run = 0;
-            }
-
-            if (s.state == State::Phasing && !s.phasing_locked &&
-                s.samples_dev - s.tone_end_sample >
-                    static_cast<uint64_t>(s.cfg.audio_rate / 4 * 3 / 4)) {
-                // No phasing edge found; fall back to the current line.
-                s.startImage(s.samples_dev);
-            }
-        }
-
-        // --- 1900 Hz subcarrier -> video ---
-        s.nco_cos = static_cast<float>(std::cos(s.nco_phase));
-        s.nco_sin = static_cast<float>(std::sin(s.nco_phase));
-        s.nco_phase += s.nco_step;
-        if (s.nco_phase > 2.0 * kPi) s.nco_phase -= 2.0 * kPi;
-
-        const std::complex<float> mixed(x * s.nco_cos, -x * s.nco_sin);
-        float fi = mixed.real();
-        float fq = mixed.imag();
-        for (int stage = 0; stage < Impl::kFilterStages; ++stage) {
-            fi = s.lpf_i[stage].process(fi);
-            fq = s.lpf_q[stage].process(fq);
-        }
-        const std::complex<float> filtered(fi, fq);
-
-        if (++s.decim_count >= 4) {
-            s.decim_count = 0;
-            const std::complex<float> product =
-                filtered * std::conj(s.previous);
-            s.previous = filtered;
-            const float radians = std::atan2(product.imag(), product.real());
-            const float dev_hz =
-                radians * static_cast<float>(s.cfg.audio_rate / 4.0) /
-                static_cast<float>(2.0 * kPi);
-            const float v =
-                clamp01((dev_hz + static_cast<float>(s.cfg.deviation_hz)) /
-                        (2.0f * static_cast<float>(s.cfg.deviation_hz)));
-            s.samples_dev++;
-            s.processVideoSample(v);
-        }
-        ++s.samples_in;
+        impl_->pushSample(static_cast<float>(samples[i]) / 32768.0f, 0.0f);
     }
+}
 
+void Decoder::processIQ(const uint8_t* iq, size_t count, double iq_rate) {
+    if (iq == nullptr || count == 0) return;
+    impl_->configureInput(iq_rate);
+    for (size_t i = 0; i < count; ++i) {
+        const float vi = (iq[i * 2] - 127.5f) / 128.0f;
+        const float vq = (iq[i * 2 + 1] - 127.5f) / 128.0f;
+        impl_->pushSample(vi, vq);
+    }
 }
 
 State Decoder::state() const { return impl_->state; }

@@ -1,7 +1,6 @@
 #ifndef FAX_PAGE_H
 #define FAX_PAGE_H
 
-#include "audio_demodulator.h"
 #include "core/ipage.h"
 #include "framebuffer.h"
 #include "input_handler.h"
@@ -58,7 +57,6 @@ private:
     FaxUIRenderer& ui_;
 
     wefax::Decoder decoder_;
-    AudioDemodulator demod_{288000, 48000};
     std::mutex decoder_mutex_;
 
     std::thread thread_;
