@@ -107,13 +107,6 @@ bool FaxPage::startReceiver() {
         return false;
     }
     sdr_.flushBuffer();
-
-    demod_.setSampleRate(kFaxSampleRate);
-    demod_.setMode(AudioDemodulator::MODE_USB);
-    demod_.setDemodBandwidth(3000);
-    demod_.setSquelch(0.0f);
-    demod_.setAudioAGC(true);
-    demod_.setVolume(1.0f);
     return true;
 }
 
@@ -175,10 +168,10 @@ void FaxPage::decodeLoop() {
         }
         {
             std::lock_guard<std::mutex> lock(decoder_mutex_);
-            demod_.demodulate(iq_samples_, pcm_samples_);
-            if (!pcm_samples_.empty()) {
-                decoder_.process(pcm_samples_.data(), pcm_samples_.size());
-            }
+            // Feed the raw IQ: the decoder mixes the 1900 Hz subcarrier and
+            // discriminates it itself, so the audio AGC/resampler cannot
+            // smear the fax phase.
+            decoder_.processIQ(iq_samples_.data(), chunk, kFaxSampleRate);
         }
     }
 }
@@ -319,16 +312,19 @@ bool FaxPage::handleInput(AppKeyCode key) {
             // XSQ Guangzhou / HLL2 Seoul night and day channels, already
             // shifted 1.9 kHz below the published subcarrier.
             static const uint32_t kPresets[] = {
-                4197900,   // XSQ 4199.8
-                8410600,   // XSQ 8412.5
-                12627400,  // XSQ 12629.3
-                16824400,  // XSQ 16826.3
-                7431600,   // HLL2 7433.5
-                9163100,   // HLL2 9165
+                4168100,   // XSG 4170
+                8300100,   // XSG 8302
+                12380100,  // XSG 12382
+                16557100,  // XSG 16559
+                3620600,   // JMH 3622.5
+                7793100,   // JMH 7795
+                13986600,  // JMH 13988.5
+                16824400,  // XSQ 16826.3 (hard to hear)
                 13568100,  // HLL2 13570
+                4197900,   // XSQ 4199.8
             };
             const int index = key - APPKEY_1;
-            if (index >= 0 && index < 7) {
+            if (index >= 0 && index < 10) {
                 frequency_hz_ = kPresets[index];
                 applyTune();
                 status_message_ = "PRESET";
