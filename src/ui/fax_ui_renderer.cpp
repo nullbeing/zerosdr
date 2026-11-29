@@ -81,12 +81,18 @@ void FaxUIRenderer::drawMeter(int x, int y, int w, const char* label,
 
 void FaxUIRenderer::render(const wefax::Decoder& decoder,
                            uint32_t frequency_hz, int gain_tenths, bool agc,
-                           bool receiving, const std::string& message) {
+                           bool receiving, const std::string& message,
+                           bool rotate) {
     fb_.fillRect(0, 0, 320, 170, kBg);
 
     const int image_h = 158;
-    const int width = decoder.width();
-    const int height = decoder.height();
+    const int src_w = decoder.width();
+    const int src_h = decoder.height();
+    // Many HF fax charts (JMH/HLL2) are drummed rotated: the chart text runs
+    // along the scan direction, so the buffer has to be turned a quarter turn
+    // to read it. `I` toggles this view.
+    const int width = rotate ? src_h : src_w;
+    const int height = rotate ? src_w : src_h;
 
     if (height > 0) {
         // Fit the chart into the screen while keeping the aspect ratio.
@@ -99,14 +105,16 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
         const int oy = (image_h - dst_h) / 2;
         const uint8_t* pixels = decoder.pixels();
         for (int y = 0; y < dst_h; ++y) {
-            const int sy = std::min(height - 1,
+            const int ty = std::min(height - 1,
                                     static_cast<int>(y / scale));
-            const uint8_t* row =
-                pixels + static_cast<size_t>(sy) * width;
             for (int x = 0; x < dst_w; ++x) {
-                const int sx = std::min(width - 1,
+                const int tx = std::min(width - 1,
                                         static_cast<int>(x / scale));
-                fb_.drawPixel(ox + x, oy + y, gray565(row[sx]));
+                const uint8_t v =
+                    rotate ? pixels[static_cast<size_t>(tx) * src_w +
+                                    (src_w - 1 - ty)]
+                           : pixels[static_cast<size_t>(ty) * src_w + tx];
+                fb_.drawPixel(ox + x, oy + y, gray565(v));
             }
         }
     } else {
@@ -138,10 +146,10 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
                   decoder.stateName(), frequency_hz / 1e6);
     drawSmall(2, 161, status, kText);
     std::snprintf(status, sizeof(status), "%d LN", height);
-    drawSmall(110, 161, status, kDim);
+    drawSmall(108, 161, status, kDim);
     std::snprintf(status, sizeof(status), "%s",
                   agc ? "AGC" : (gain_tenths >= 0 ? "MAN" : "AUTO"));
-    drawSmall(160, 161, status, kDim);
+    drawSmall(178, 161, status, kDim);
     if (!receiving) {
         drawSmall(250, 161, "STOPPED", kAccent);
     } else if (decoder.state() == wefax::State::Image) {
@@ -166,8 +174,8 @@ void FaxUIRenderer::renderHelp() {
         "8/9/0   XSQ 16.8 / HLL2 / XSQ 4.2",
         "P       CYCLE ALL PRESETS",
         "H       CLOSE HELP",
-        "TAB     PAGE MENU",
-        "FN+P    SCREENSHOT",
+        "TAB     PAGE MENU, FN+P SNAP",
+        "I/M     ROTATE QUARTER TURN",
     };
     for (int i = 0; i < 12; ++i) {
         drawSmall(18, 40 + i * 8, lines[i], i < 9 ? kText : kDim);

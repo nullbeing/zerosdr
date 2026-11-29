@@ -124,6 +124,8 @@ bool FaxPage::startReceiver() {
         return false;
     }
     sdr_.flushBuffer();
+    std::cout << "FaxPage: SDR rate " << sdr_.getSampleRate()
+              << " Hz, freq " << sdr_.getFrequency() << " Hz" << std::endl;
     return true;
 }
 
@@ -183,10 +185,22 @@ void FaxPage::decodeLoop() {
     const size_t chunk_bytes = chunk_complex * 2;
     iq_samples_.reserve(chunk_bytes);
 
+    bool logged = false;
+    // Debug aid: FAX_DUMP_IQ=<path> writes the exact byte stream the page
+    // hands to the decoder, so it can be replayed through the offline
+    // harness and compared with the on-screen result.
+    const char* dump_path = getenv("FAX_DUMP_IQ");
+    FILE* dump = dump_path ? fopen(dump_path, "wb") : nullptr;
+    size_t dumped = 0;
+
     while (running_.load()) {
         if (!sdr_.getLatestSamples(iq_samples_, chunk_bytes)) {
             usleep(2000);
             continue;
+        }
+        if (dump && dumped < 40u * 1024u * 1024u) {
+            size_t n = std::min(iq_samples_.size(), 40u * 1024u * 1024u - dumped);
+            if (fwrite(iq_samples_.data(), 1, n, dump) == n) dumped += n;
         }
         {
             std::lock_guard<std::mutex> lock(decoder_mutex_);
@@ -197,15 +211,37 @@ void FaxPage::decodeLoop() {
                                iq_samples_.size() / 2, kFaxSampleRate);
         }
     }
+    if (dump) {
+        fclose(dump);
+        std::cout << "FaxPage: dumped " << dumped << " bytes to "
+                  << dump_path << std::endl;
+    }
 }
 
 void FaxPage::saveImage() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     if (decoder_.height() <= 0) return;
     const std::string path = imagePath();
-    const bool ok = stbi_write_png(path.c_str(), decoder_.width(),
-                                   decoder_.height(), 1, decoder_.pixels(),
-                                   decoder_.width()) != 0;
+    const int src_w = decoder_.width();
+    const int src_h = decoder_.height();
+    bool ok = false;
+    if (rotate_) {
+        // Same quarter turn as the on-screen view, so the saved file opens
+        // the right way up.
+        std::vector<uint8_t> turned(static_cast<size_t>(src_w) * src_h);
+        const uint8_t* src = decoder_.pixels();
+        for (int y = 0; y < src_w; ++y) {
+            for (int x = 0; x < src_h; ++x) {
+                turned[static_cast<size_t>(y) * src_h + x] =
+                    src[static_cast<size_t>(x) * src_w + (src_w - 1 - y)];
+            }
+        }
+        ok = stbi_write_png(path.c_str(), src_h, src_w, 1, turned.data(),
+                            src_h) != 0;
+    } else {
+        ok = stbi_write_png(path.c_str(), src_w, src_h, 1, decoder_.pixels(),
+                            src_w) != 0;
+    }
     if (ok) {
         last_saved_ = path;
         status_message_ = "SAVED " + path;
@@ -257,7 +293,7 @@ void FaxPage::update(float delta_time) {
 void FaxPage::render() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     ui_.render(decoder_, frequency_hz_, gain_tenths_, agc_, sdr_ready_,
-               status_message_);
+               status_message_, rotate_);
     if (help_visible_) ui_.renderHelp();
     fb_.update();
 }
@@ -265,6 +301,11 @@ void FaxPage::render() {
 bool FaxPage::handleInput(AppKeyCode key) {
     if (key == APPKEY_H) {
         help_visible_ = !help_visible_;
+        render();
+        return true;
+    }
+    if (key == APPKEY_I || key == APPKEY_M) {
+        rotate_ = !rotate_;
         render();
         return true;
     }

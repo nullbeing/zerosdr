@@ -25,6 +25,7 @@ struct Config {
     int lines_per_minute = 120;
     int width = 1810;   // IOC 576: 576 * pi
     int max_lines = 2400;  // a full 120 lpm chart is about 20 minutes
+    bool normalize_lines = true;  // per-line contrast stretch
 };
 
 /**

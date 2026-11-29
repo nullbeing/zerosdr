@@ -246,11 +246,42 @@ struct Decoder::Impl {
         emitPixel(static_cast<uint8_t>(v));
     }
 
+    // The station's white/black levels drift from line to line and the HF
+    // AGC adds its own slow swing, so a raw chart comes out covered in
+    // vertical bands. Stretch every finished line between its own 2 % / 98 %
+    // percentiles before it is committed.
+    void normalizeLine(int row) {
+        if (row < 0 || row >= cfg.max_lines) return;
+        uint8_t* line = &image[static_cast<size_t>(row) * cfg.width];
+        uint32_t hist[256] = {0};
+        for (int i = 0; i < cfg.width; ++i) ++hist[line[i]];
+        const uint32_t low_target = static_cast<uint32_t>(cfg.width) / 50;
+        uint32_t acc = 0;
+        int lo = 0;
+        while (lo < 255 && acc < low_target) acc += hist[lo++];
+        acc = 0;
+        int hi = 255;
+        const uint32_t high_target = static_cast<uint32_t>(cfg.width) -
+                                     static_cast<uint32_t>(cfg.width) / 50;
+        while (hi > 0) {
+            acc += hist[hi];
+            if (acc >= high_target) break;
+            --hi;
+        }
+        if (hi - lo < 24) return;  // blank line: leave it alone
+        const float gain = 255.0f / static_cast<float>(hi - lo);
+        for (int i = 0; i < cfg.width; ++i) {
+            const int v = static_cast<int>((line[i] - lo) * gain + 0.5f);
+            line[i] = static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+        }
+    }
+
     void advanceLine() {
         // Finish the last partial pixel.
         if (pixel_count > 0 && pixel < cfg.width) {
             commitPixel(pixel_sum / pixel_count);
         }
+        if (cfg.normalize_lines) normalizeLine(height);
         ++height;
         pixel = 0;
         pixel_sum = 0.0f;
@@ -340,6 +371,13 @@ bool Decoder::init(const Config& config) {
         impl_->lpf_i[i].lowPass(1000.0, impl_->cfg.audio_rate);
         impl_->lpf_q[i].lowPass(1000.0, impl_->cfg.audio_rate);
     }
+    // Forget the previously configured input rate: init() rebuilds the
+    // filters for the 48 kHz audio default, so the next processIQ()/process()
+    // must re-run configureInput() for whatever rate actually arrives.
+    // Without this a mid-stream startNow()/reset() left the 48 kHz biquads in
+    // place while the 288 kHz IQ stream kept arriving, and every line came
+    // out as noise.
+    impl_->input_rate = 0.0;
     impl_->block.assign(480, 0.0f);  // 10 ms at 48 kHz
     impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
                             impl_->cfg.max_lines,

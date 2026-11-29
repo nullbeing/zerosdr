@@ -68,9 +68,12 @@ private:
     // publishes 16826.3 kHz -> 16824.4 kHz here.
     int preset_index_ = 0;
     uint32_t frequency_hz_ = 16824400;
-    int gain_tenths_ = 402;
+    // 40 dB overloads the RTL-SDR front end on 12-16 MHz in the evening and
+    // turns the chart into grey bands; 24 dB decoded cleanly in testing.
+    int gain_tenths_ = 240;
     bool agc_ = false;
     bool help_visible_ = false;
+    bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;
     std::string last_saved_;
     std::string status_message_;
