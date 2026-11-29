@@ -194,7 +194,7 @@ void FaxUIRenderer::renderHelp() {
         "8/9/0   XSQ 16.8 / HLL2 / XSQ 4.2",
         "P       CYCLE ALL PRESETS",
         "I/M     ROTATE QUARTER TURN",
-        "H       CLOSE HELP",
+        "A  AUTO ALIGN    H  CLOSE HELP",
     };
     for (int i = 0; i < 14; ++i) {
         drawSmall(18, 38 + i * 7, lines[i], i < 4 ? kAccent : kText);

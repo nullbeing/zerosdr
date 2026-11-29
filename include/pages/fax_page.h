@@ -52,7 +52,7 @@ private:
     void applyTune();
     void saveImage();
     void restartDecode(const char* message);
-    void autoPhase();
+    bool autoPhase();
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -83,6 +83,7 @@ private:
     // widest dark margin, Up/Down nudges it by 20 px.
     int phase_ = 0;
     bool auto_phase_done_ = false;
+    float auto_phase_accum_ = 0.0f;
     int phase_hint_ticks_ = 0;
     bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;

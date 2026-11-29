@@ -303,9 +303,15 @@ void FaxPage::update(float delta_time) {
         done = decoder_.state() == wefax::State::Done;
     }
     if (done && !saved_) saveImage();
-    if (!auto_phase_done_ && decoder_.height() >= 8) {
-        auto_phase_done_ = true;
-        autoPhase();
+    // The margin bar is not always in the first lines of a chart, so keep
+    // trying every couple of seconds until it is found (or Up/Down / A
+    // override it).
+    if (!auto_phase_done_) {
+        auto_phase_accum_ += delta_time;
+        if (decoder_.height() >= 120 && auto_phase_accum_ >= 2.0f) {
+            auto_phase_accum_ = 0.0f;
+            if (autoPhase()) auto_phase_done_ = true;
+        }
     }
     if (phase_hint_ticks_ > 0) --phase_hint_ticks_;
 
@@ -345,37 +351,41 @@ void FaxPage::restartDecode(const char* message) {
 // The station's line and our manual start do not share a phase, so the chart
 // arrives rotated: its left margin (a solid black bar) ends up somewhere in
 // the middle. Put the widest black column at x = 0 and the two halves join.
-void FaxPage::autoPhase() {
+bool FaxPage::autoPhase() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     const int h = decoder_.height();
     const int w = decoder_.width();
-    if (h < 6 || w <= 0) return;
+    if (h < 6 || w <= 0) return false;
     const uint8_t* px = decoder_.pixels();
-    std::vector<double> profile(static_cast<size_t>(w), 0.0);
+    std::vector<int> dark(static_cast<size_t>(w), 0);
     std::vector<int> bright(static_cast<size_t>(w), 0);
     int rows = 0;
-    for (int y = 0; y < h; y += 3) {
+    for (int y = 0; y < h; ++y) {
         const uint8_t* row = px + static_cast<size_t>(y) * w;
         for (int x = 0; x < w; ++x) {
-            profile[x] += row[x];
+            if (row[x] < 110) ++dark[x];
             if (row[x] > 170) ++bright[x];
         }
         ++rows;
     }
-    if (rows == 0) return;
+    if (rows == 0) return false;
+
+    // The chart's frame shows up as a column that is dark in most lines.
+    // Counting the fraction of dark lines works even while only part of the
+    // margin bar has been received.
+    const int dark_needed = (rows * 3) / 5;  // 60 % of the received lines
     int best_len = 0, best_start = -1;
-    int run = 0;
-    for (int x = 0; x < w * 2; ++x) {
-        const int col = x % w;
-        if (profile[col] / rows < 60.0 && x < w) {
-            ++run;
-        } else if (x < w) {
-            if (run > best_len) { best_len = run; best_start = x - run; }
-            run = 0;
-        }
+    for (int x = 0; x < w;) {
+        if (dark[x] < dark_needed) { ++x; continue; }
+        int end = x;
+        while (end < w && dark[end] >= dark_needed) ++end;
+        if (end - x > best_len) { best_len = end - x; best_start = x; }
+        x = end;
     }
-    if (run > best_len) { best_len = run; best_start = w - run; }
-    if (best_len >= 6 && best_start >= 0) phase_ = best_start;
+    // A few noisy lines are not enough evidence: leave the phase alone and
+    // try again a bit later.
+    if (best_len < 10 || best_start < 0) return false;
+    phase_ = best_start;
 
     // The margin guess can land on the edge of a text block. Move the cut to
     // the middle of the nearest all-paper column run so no glyph is split
@@ -395,9 +405,12 @@ void FaxPage::autoPhase() {
         }
         x = end;
     }
-    if (best_cut >= 0) phase_ = best_cut;
+    // Only accept a paper gap next to the margin; a wide blank area in the
+    // middle of the map would roll the chart in half.
+    if (best_cut >= 0 && best_dist <= 40) phase_ = best_cut;
     std::cout << "FaxPage: auto phase " << phase_ << " (margin "
               << best_start << ", paper gap " << best_dist << ")" << std::endl;
+    return true;
 }
 
 bool FaxPage::handleInput(AppKeyCode key) {
@@ -413,6 +426,11 @@ bool FaxPage::handleInput(AppKeyCode key) {
     }
     if (key == APPKEY_H) {
         help_visible_ = !help_visible_;
+        render();
+        return true;
+    }
+    if (key == APPKEY_A) {
+        if (autoPhase()) auto_phase_done_ = true;
         render();
         return true;
     }
@@ -453,7 +471,7 @@ bool FaxPage::handleInput(AppKeyCode key) {
         case APPKEY_DOWN: {
             const int w = decoder_.width();
             if (w > 0) {
-                phase_ += (key == APPKEY_UP) ? 20 : -20;
+                phase_ += (key == APPKEY_UP) ? 10 : -10;
                 phase_ = ((phase_ % w) + w) % w;
                 auto_phase_done_ = true;  // the operator took over
                 char message[32];
