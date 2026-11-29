@@ -19,6 +19,7 @@
 #include "pages/aprs_page.h"
 #include "pages/acars_page.h"
 #include "pages/fax_page.h"
+#include "pages/scanner_page.h"
 #include "app_config.h"
 #include "screenshot.h"
 #include "version.h"
@@ -273,7 +274,10 @@ int main(int argc, char* argv[]) {
     auto fax_page = std::make_unique<FaxPage>(fb, sdr, input, fax_ui);
     page_manager.registerPage(std::move(fax_page));
 
-    std::cout << "Starting main loop with " << 8 << " pages..." << std::endl;
+    page_manager.registerPage(
+        std::make_unique<ScannerPage>(fb, sdr, audio_output, input));
+
+    std::cout << "Starting main loop with " << 9 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();
