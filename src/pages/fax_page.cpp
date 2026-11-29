@@ -21,24 +21,8 @@ constexpr uint32_t kFaxSampleRate = 288000;
 // Published frequency minus 1.9 kHz (radiofax is USB; the receiver must tune
 // below the carrier). XSG and JMH are the reliable stations; XSQ is included
 // because it is the one we have decoded here.
-constexpr uint32_t kPresets[] = {
-    4168100,   // XSG 4170
-    8300100,   // XSG 8302
-    12380100,  // XSG 12382
-    16557100,  // XSG 16559
-    3620600,   // JMH 3622.5
-    7793100,   // JMH 7795
-    13986600,  // JMH 13988.5
-    16824400,  // XSQ 16826.3
-    13568100,  // HLL2 13570
-    4197900,   // XSQ 4199.8
-};
-constexpr int kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
-
-constexpr const char* kPresetNames[] = {
-    "XSG", "XSG", "XSG", "XSG", "JMH",
-    "JMH", "JMH", "XSQ", "HLL2", "XSQ",
-};
+constexpr int kWfWidth = 320;
+constexpr int kWfHeight = 26;
 
 std::string imagePath() {
     const char* xdg = std::getenv("XDG_DATA_HOME");
@@ -95,6 +79,7 @@ void FaxPage::loadConfig() {
     const double gain = fax.value("gain", gain_tenths_ / 10.0);
     gain_tenths_ = static_cast<int>(std::lround(gain * 10.0));
     agc_ = fax.value("agc", agc_);
+    strip_ = fax.value("strip", strip_);
     if (frequency_hz_ < 100000u || frequency_hz_ > 30000000u) {
         frequency_hz_ = 16824400;
     }
@@ -137,6 +122,11 @@ bool FaxPage::startReceiver() {
 void FaxPage::onEnter() {
     std::cout << "FaxPage: Entering fax mode" << std::endl;
     loadConfig();
+    loadPresets();
+    waterfall_.assign(static_cast<size_t>(kWfWidth) * kWfHeight, 0);
+    wf_head_ = 0;
+    spectrum_.assign(fft_.getFFTSize(), -120.0f);
+    list_open_ = false;
     saved_ = false;
     last_saved_.clear();
     status_message_.clear();
@@ -166,6 +156,8 @@ void FaxPage::onExit() {
         data["fax"]["frequency"] = frequency_hz_;
         data["fax"]["gain"] = gain_tenths_ / 10.0;
         data["fax"]["agc"] = agc_;
+        data["fax"]["strip"] = strip_;
+        savePresets();
         AppConfig::instance().save();
     }
     stopDecodeThread();
@@ -297,6 +289,8 @@ void FaxPage::update(float delta_time) {
         }
     }
 
+    updateSpectrum(delta_time);
+
     bool done = false;
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);
@@ -323,20 +317,40 @@ void FaxPage::update(float delta_time) {
 
 void FaxPage::render() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
-    ui_.render(decoder_, frequency_hz_, gain_tenths_, agc_, sdr_ready_,
-               status_message_, rotate_, phase_);
+    FaxView view{decoder_};
+    view.frequency_hz = frequency_hz_;
+    view.gain_tenths = gain_tenths_;
+    view.agc = agc_;
+    view.receiving = sdr_ready_ && sdr_.isCapturing();
+    view.message = status_message_;
+    view.station = stationName();
+    view.rotate = rotate_;
+    view.phase = phase_;
+    view.strip = strip_;
+    view.spectrum = spectrum_.data();
+    view.spectrum_bins = static_cast<int>(spectrum_.size());
+    view.spec_min_db = spec_min_db_;
+    view.spec_max_db = spec_max_db_;
+    view.sample_rate = kFaxSampleRate;
+    view.span_hz = 16000.0;
+    view.waterfall = waterfall_.data();
+    view.wf_width = kWfWidth;
+    view.wf_height = kWfHeight;
+    view.wf_head = wf_head_;
+    view.list_open = list_open_;
+    view.presets = &presets_;
+    view.list_cursor = list_cursor_;
+    ui_.render(view);
     if (help_visible_) ui_.renderHelp();
     fb_.update();
 }
-
 const char* FaxPage::backTarget() {
     if (!back_armed_) return nullptr;
     back_armed_ = false;
     return "SDR";
 }
 
-// Retuning invalidates the chart that is on screen, so presets drop back to
-// the WAIT screen instead of leaving a half image from the old frequency.
+// Retuning invalidates the chart on screen, so presets drop back to WAIT.
 void FaxPage::restartDecode(const char* message) {
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);
@@ -345,12 +359,10 @@ void FaxPage::restartDecode(const char* message) {
     }
     phase_ = 0;
     auto_phase_done_ = false;
-    status_message_ = message;
+    status_message_ = message ? message : "";
 }
 
-// The station's line and our manual start do not share a phase, so the chart
-// arrives rotated: its left margin (a solid black bar) ends up somewhere in
-// the middle. Put the widest black column at x = 0 and the two halves join.
+// Align the wrap point with the chart's frame so the picture is not split.
 bool FaxPage::autoPhase() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     const int h = decoder_.height();
@@ -371,8 +383,6 @@ bool FaxPage::autoPhase() {
     if (rows == 0) return false;
 
     // The chart's frame shows up as a column that is dark in most lines.
-    // Counting the fraction of dark lines works even while only part of the
-    // margin bar has been received.
     const int dark_needed = (rows * 3) / 5;  // 60 % of the received lines
     int best_len = 0, best_start = -1;
     for (int x = 0; x < w;) {
@@ -382,14 +392,10 @@ bool FaxPage::autoPhase() {
         if (end - x > best_len) { best_len = end - x; best_start = x; }
         x = end;
     }
-    // A few noisy lines are not enough evidence: leave the phase alone and
-    // try again a bit later.
     if (best_len < 10 || best_start < 0) return false;
     phase_ = best_start;
 
-    // The margin guess can land on the edge of a text block. Move the cut to
-    // the middle of the nearest all-paper column run so no glyph is split
-    // between the bottom and the top of the chart.
+    // Snap to a paper column so the cut never goes through text.
     const int paper = (rows * 98) / 100;
     int best_cut = -1;
     int best_dist = w + 1;
@@ -405,23 +411,172 @@ bool FaxPage::autoPhase() {
         }
         x = end;
     }
-    // Only accept a paper gap next to the margin; a wide blank area in the
-    // middle of the map would roll the chart in half.
     if (best_cut >= 0 && best_dist <= 40) phase_ = best_cut;
     std::cout << "FaxPage: auto phase " << phase_ << " (margin "
               << best_start << ", paper gap " << best_dist << ")" << std::endl;
     return true;
 }
 
+void FaxPage::loadPresets() {
+    presets_.clear();
+    auto& data = AppConfig::instance().data();
+    if (data.contains("fax") && data["fax"].contains("presets") &&
+        data["fax"]["presets"].is_array()) {
+        for (const auto& e : data["fax"]["presets"]) {
+            FaxPreset p;
+            p.name = e.value("name", std::string("?"));
+            p.hz = e.value("hz", 0u);
+            p.custom = e.value("custom", false);
+            if (p.hz > 100000u && p.hz < 30000000u) presets_.push_back(p);
+        }
+    }
+    if (presets_.empty()) {
+        presets_ = {
+            {"XSG", 4170100, false},  {"XSG", 8300100, false},
+            {"XSG", 12380100, false}, {"XSG", 16557100, false},
+            {"JMH", 3620600, false},  {"JMH", 7793100, false},
+            {"JMH", 13986600, false}, {"XSQ", 16824400, false},
+            {"HLL2", 13568100, false},{"XSQ", 4197900, false},
+            {"XSQ", 12627400, false}, {"XSQ", 8410600, false},
+        };
+    }
+}
+
+void FaxPage::savePresets() {
+    auto& data = AppConfig::instance().data();
+    if (!data.contains("fax") || !data["fax"].is_object()) {
+        data["fax"] = nlohmann::json::object();
+    }
+    nlohmann::json arr = nlohmann::json::array();
+    for (const auto& p : presets_) {
+        arr.push_back({{"name", p.name}, {"hz", p.hz}, {"custom", p.custom}});
+    }
+    data["fax"]["presets"] = arr;
+}
+
+int FaxPage::indexOfFrequency(uint32_t hz) const {
+    for (size_t i = 0; i < presets_.size(); ++i) {
+        if (presets_[i].hz == hz) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+std::string FaxPage::stationName() const {
+    const int i = indexOfFrequency(frequency_hz_);
+    return i < 0 ? std::string() : presets_[i].name;
+}
+
+void FaxPage::tuneTo(uint32_t hz, const std::string& name) {
+    frequency_hz_ = hz;
+    const int i = indexOfFrequency(hz);
+    if (i >= 0) preset_index_ = i;
+    applyTune();
+    char message[32];
+    std::snprintf(message, sizeof(message), "%s %.4f", name.c_str(), hz / 1e6);
+    restartDecode(message);
+    std::cout << "FaxPage: tuned to " << hz << " Hz (" << name << ")"
+              << std::endl;
+}
+
+// Narrow-band panadapter: a 4096 point FFT over +-8 kHz around the carrier.
+void FaxPage::updateSpectrum(float delta_time) {
+    if (!sdr_.isCapturing()) return;
+    spec_accum_ += delta_time;
+    if (spec_accum_ < 0.10f) return;
+    spec_accum_ = 0.0f;
+    if (!sdr_.getLatestSamplesSnapshot(spec_iq_, 8192)) return;
+    fft_.process(spec_iq_, spectrum_);
+    if (spectrum_.size() < 16) return;
+    std::rotate(spectrum_.begin(), spectrum_.begin() + spectrum_.size() / 2,
+                spectrum_.end());
+
+    std::vector<float> sorted(spectrum_);
+    const size_t mid = sorted.size() / 2;
+    std::nth_element(sorted.begin(), sorted.begin() + mid, sorted.end());
+    const float floor_db = sorted[mid];
+    spec_min_db_ = floor_db + 4.0f;
+    spec_max_db_ = floor_db + 44.0f;
+
+    if (waterfall_.size() == static_cast<size_t>(kWfWidth) * kWfHeight) {
+        uint8_t* row = waterfall_.data() +
+                       static_cast<size_t>(wf_head_) * kWfWidth;
+        const int bins = static_cast<int>(spectrum_.size());
+        for (int x = 0; x < kWfWidth; ++x) {
+            const double hz = ((x + 0.5) / kWfWidth - 0.5) * 16000.0;
+            int bin = bins / 2 + static_cast<int>(hz / kFaxSampleRate * bins);
+            bin = std::clamp(bin, 1, bins - 2);
+            const float db = std::max(spectrum_[bin - 1],
+                                      std::max(spectrum_[bin],
+                                               spectrum_[bin + 1]));
+            float t = (db - spec_min_db_) / 40.0f;
+            row[x] = static_cast<uint8_t>(std::clamp(t, 0.0f, 1.0f) * 255.0f);
+        }
+        wf_head_ = (wf_head_ + 1) % kWfHeight;
+    }
+}
+
 bool FaxPage::handleInput(AppKeyCode key) {
+    // The preset list is modal: it owns the arrows and ENTER.
+    if (list_open_) {
+        if (key == APPKEY_ESC) {
+            list_open_ = false;
+            render();
+            return true;
+        }
+        if (!presets_.empty()) {
+            if (key == APPKEY_UP) {
+                list_cursor_ = (list_cursor_ + static_cast<int>(presets_.size()) - 1) %
+                               static_cast<int>(presets_.size());
+            } else if (key == APPKEY_DOWN) {
+                list_cursor_ = (list_cursor_ + 1) % static_cast<int>(presets_.size());
+            } else if (key == APPKEY_ENTER) {
+                const FaxPreset& p = presets_[list_cursor_];
+                tuneTo(p.hz, p.name);
+                list_open_ = false;
+            } else if (key == APPKEY_D) {
+                if (presets_[list_cursor_].custom) {
+                    presets_.erase(presets_.begin() + list_cursor_);
+                    if (list_cursor_ >= static_cast<int>(presets_.size())) {
+                        list_cursor_ = std::max(0, static_cast<int>(presets_.size()) - 1);
+                    }
+                    savePresets();
+                }
+            }
+        }
+        render();
+        return true;
+    }
+
     if (key == APPKEY_ESC) {
         if (help_visible_) {
             help_visible_ = false;
             render();
             return true;
         }
-        // A tap leaves the page; PageManager reads backTarget() next.
         back_armed_ = true;
+        return true;
+    }
+    if (key == APPKEY_L) {
+        loadPresets();
+        list_open_ = true;
+        list_cursor_ = std::max(0, indexOfFrequency(frequency_hz_));
+        render();
+        return true;
+    }
+    if (key == APPKEY_U) {
+        if (indexOfFrequency(frequency_hz_) < 0 && presets_.size() < 40) {
+            char name[16];
+            std::snprintf(name, sizeof(name), "C%d",
+                          static_cast<int>(presets_.size()));
+            presets_.push_back({name, frequency_hz_, true});
+            savePresets();
+            status_message_ = "ADDED TO PRESETS";
+            std::cout << "FaxPage: custom preset " << name << " "
+                      << frequency_hz_ << " Hz" << std::endl;
+        } else {
+            status_message_ = "ALREADY IN PRESETS";
+        }
+        render();
         return true;
     }
     if (key == APPKEY_H) {
@@ -439,13 +594,12 @@ bool FaxPage::handleInput(AppKeyCode key) {
         render();
         return true;
     }
-    if (help_visible_) {
-        if (key == APPKEY_ESC) {
-            help_visible_ = false;
-            render();
-        }
+    if (key == APPKEY_ZOOM) {  // Shift+Z toggles the panadapter strip
+        strip_ = !strip_;
+        render();
         return true;
     }
+    if (help_visible_) return true;
 
     switch (key) {
         case APPKEY_ENTER: {
@@ -461,9 +615,7 @@ bool FaxPage::handleInput(AppKeyCode key) {
                     status_message_ = "MANUAL START";
                 }
             }
-            if (stop) {
-                saveImage();
-            }
+            if (stop) saveImage();
             render();
             return true;
         }
@@ -473,7 +625,7 @@ bool FaxPage::handleInput(AppKeyCode key) {
             if (w > 0) {
                 phase_ += (key == APPKEY_UP) ? 10 : -10;
                 phase_ = ((phase_ % w) + w) % w;
-                auto_phase_done_ = true;  // the operator took over
+                auto_phase_done_ = true;
                 char message[32];
                 std::snprintf(message, sizeof(message), "PHASE %d", phase_);
                 status_message_ = message;
@@ -482,11 +634,10 @@ bool FaxPage::handleInput(AppKeyCode key) {
             render();
             return true;
         }
-        case APPKEY_S: {
+        case APPKEY_S:
             saveImage();
             render();
             return true;
-        }
         case APPKEY_R: {
             {
                 std::lock_guard<std::mutex> lock(decoder_mutex_);
@@ -500,8 +651,7 @@ bool FaxPage::handleInput(AppKeyCode key) {
         case APPKEY_LEFT:
         case APPKEY_RIGHT: {
             const int32_t delta = (key == APPKEY_RIGHT) ? 100 : -100;
-            const int64_t next =
-                static_cast<int64_t>(frequency_hz_) + delta;
+            const int64_t next = static_cast<int64_t>(frequency_hz_) + delta;
             if (next > 100000 && next < 30000000) {
                 frequency_hz_ = static_cast<uint32_t>(next);
                 applyTune();
@@ -531,30 +681,22 @@ bool FaxPage::handleInput(AppKeyCode key) {
         case APPKEY_8:
         case APPKEY_9: {
             const int index = (key == APPKEY_0) ? 9 : (key - APPKEY_1);
-            if (index >= 0 && index < kPresetCount) {
-                frequency_hz_ = kPresets[index];
-                preset_index_ = index;
-                applyTune();
-                char message[32];
-                std::snprintf(message, sizeof(message), "%s %.4f",
-                              kPresetNames[index], frequency_hz_ / 1e6);
-                restartDecode(message);
+            if (index < static_cast<int>(presets_.size())) {
+                const FaxPreset& p = presets_[index];
+                tuneTo(p.hz, p.name);
             }
             render();
             return true;
         }
-        case APPKEY_P: {
-            // Some keyboards make 8/9 awkward; P walks every preset.
-            preset_index_ = (preset_index_ + 1) % kPresetCount;
-            frequency_hz_ = kPresets[preset_index_];
-            applyTune();
-            char message[32];
-            std::snprintf(message, sizeof(message), "%s %.4f",
-                          kPresetNames[preset_index_], frequency_hz_ / 1e6);
-            restartDecode(message);
+        case APPKEY_P:
+            if (!presets_.empty()) {
+                preset_index_ = (preset_index_ + 1) %
+                                static_cast<int>(presets_.size());
+                const FaxPreset& p = presets_[preset_index_];
+                tuneTo(p.hz, p.name);
+            }
             render();
             return true;
-        }
         case APPKEY_G:
             agc_ = !agc_;
             if (sdr_.isCapturing()) {

@@ -4,6 +4,7 @@
 #include "core/ipage.h"
 #include "framebuffer.h"
 #include "input_handler.h"
+#include "fft_processor.h"
 #include "sdr_controller.h"
 #include "ui/fax_ui_renderer.h"
 #include "wefax/wefax_decoder.h"
@@ -53,6 +54,12 @@ private:
     void saveImage();
     void restartDecode(const char* message);
     bool autoPhase();
+    void updateSpectrum(float delta_time);
+    void loadPresets();
+    void savePresets();
+    void tuneTo(uint32_t hz, const std::string& name);
+    std::string stationName() const;
+    int indexOfFrequency(uint32_t hz) const;
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -95,6 +102,22 @@ private:
 
     std::vector<uint8_t> iq_samples_;
     std::vector<int16_t> pcm_samples_;
+
+    // Narrow-band panadapter around the tuned carrier. The fax occupies only
+    // ~3 kHz, so the view is zoomed to +-8 kHz instead of the full 288 kHz.
+    FFTProcessor fft_{4096};
+    std::vector<uint8_t> spec_iq_;
+    std::vector<float> spectrum_;
+    std::vector<uint8_t> waterfall_;
+    int wf_head_ = 0;
+    float spec_accum_ = 0.0f;
+    float spec_min_db_ = -110.0f;
+    float spec_max_db_ = -60.0f;
+    bool strip_ = true;   // spectrum + waterfall above the chart
+
+    std::vector<FaxPreset> presets_;
+    bool list_open_ = false;
+    int list_cursor_ = 0;
 };
 
 #endif  // FAX_PAGE_H
