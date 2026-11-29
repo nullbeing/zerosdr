@@ -191,6 +191,9 @@ void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
     }
 
     char buf[20];
+    // Which band the panadapter is looking at, right above the centre marker.
+    std::snprintf(buf, sizeof(buf), "%.4fM", view.frequency_hz / 1e6);
+    drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
     std::snprintf(buf, sizeof(buf), "-%.0fk", (view.span_hz / 2) / 1000.0);
     drawSmall(2, y + h - 9, buf, kDim);
     std::snprintf(buf, sizeof(buf), "+%.0fk", (view.span_hz / 2) / 1000.0);

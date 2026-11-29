@@ -89,6 +89,14 @@ void FaxPage::applyTune() {
     if (!sdr_.isCapturing()) return;
     sdr_.setFrequency(frequency_hz_);
     sdr_.flushBuffer();
+    // Drop the old band's traces so the panadapter visibly follows the tune
+    // instead of scrolling the previous signal out over the next seconds.
+    if (waterfall_.size() == static_cast<size_t>(kWfWidth) * kWfHeight) {
+        std::fill(waterfall_.begin(), waterfall_.end(), 0);
+        wf_head_ = 0;
+    }
+    spectrum_.assign(fft_.getFFTSize(), -120.0f);
+    spec_accum_ = 0.0f;
     std::cout << "FaxPage: tuned to " << frequency_hz_ << " Hz" << std::endl;
 }
 
