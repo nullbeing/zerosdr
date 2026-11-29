@@ -50,12 +50,16 @@ void SDRController::close() {
         stopCapture();
     }
 
+    // Drop the ready flag before tearing the tuner down. Page workers that
+    // are still winding down check it before every device call, so clearing
+    // it first keeps them away from a half-closed device even if a thread
+    // outlives its page's onExit().
+    initialized = false;
+
     if (device != nullptr) {
         rtlsdr_close(device);
         device = nullptr;
     }
-
-    initialized = false;
 }
 
 bool SDRController::setFrequency(uint32_t freq_hz) {
