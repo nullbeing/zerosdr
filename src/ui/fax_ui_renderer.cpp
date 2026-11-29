@@ -94,7 +94,10 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
     const int width = rotate ? src_h : src_w;
     const int height = rotate ? src_w : src_h;
 
-    if (height > 0) {
+    // width is 0 when the chart is rotated and nothing has been received
+    // yet: dividing by it produced an inf/NaN scale and the draw loop ran
+    // far outside the framebuffer (segfault on Enter after a chart ended).
+    if (height > 0 && width > 0) {
         // Fit the chart into the screen while keeping the aspect ratio.
         const float scale = std::min(320.0f / static_cast<float>(width),
                                      static_cast<float>(image_h) /
@@ -147,7 +150,9 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
     std::snprintf(status, sizeof(status), "%s %5.4fM",
                   decoder.stateName(), frequency_hz / 1e6);
     drawSmall(2, 161, status, kText);
-    std::snprintf(status, sizeof(status), "%d LN", height);
+    // Line count is always the number of received scan lines, even when the
+    // view is quarter-turned (where `height` is the chart width).
+    std::snprintf(status, sizeof(status), "%d LN", src_h);
     drawSmall(108, 161, status, kDim);
     std::snprintf(status, sizeof(status), "%s",
                   agc ? "AGC" : (gain_tenths >= 0 ? "MAN" : "AUTO"));
