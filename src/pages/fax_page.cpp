@@ -352,10 +352,14 @@ void FaxPage::autoPhase() {
     if (h < 6 || w <= 0) return;
     const uint8_t* px = decoder_.pixels();
     std::vector<double> profile(static_cast<size_t>(w), 0.0);
+    std::vector<int> bright(static_cast<size_t>(w), 0);
     int rows = 0;
     for (int y = 0; y < h; y += 3) {
         const uint8_t* row = px + static_cast<size_t>(y) * w;
-        for (int x = 0; x < w; ++x) profile[x] += row[x];
+        for (int x = 0; x < w; ++x) {
+            profile[x] += row[x];
+            if (row[x] > 170) ++bright[x];
+        }
         ++rows;
     }
     if (rows == 0) return;
@@ -371,11 +375,29 @@ void FaxPage::autoPhase() {
         }
     }
     if (run > best_len) { best_len = run; best_start = w - run; }
-    if (best_len >= 6 && best_start >= 0) {
-        phase_ = best_start;
-        std::cout << "FaxPage: auto phase " << phase_ << " ("
-                  << best_len << " px margin)" << std::endl;
+    if (best_len >= 6 && best_start >= 0) phase_ = best_start;
+
+    // The margin guess can land on the edge of a text block. Move the cut to
+    // the middle of the nearest all-paper column run so no glyph is split
+    // between the bottom and the top of the chart.
+    const int paper = (rows * 98) / 100;
+    int best_cut = -1;
+    int best_dist = w + 1;
+    for (int x = 0; x < w;) {
+        if (bright[x] < paper) { ++x; continue; }
+        int end = x;
+        while (end < w && bright[end] >= paper) ++end;
+        if (end - x >= 2) {
+            const int cut = (x + end) / 2;
+            int d = std::abs(cut - phase_);
+            d = std::min(d, w - d);
+            if (d < best_dist) { best_dist = d; best_cut = cut; }
+        }
+        x = end;
     }
+    if (best_cut >= 0) phase_ = best_cut;
+    std::cout << "FaxPage: auto phase " << phase_ << " (margin "
+              << best_start << ", paper gap " << best_dist << ")" << std::endl;
 }
 
 bool FaxPage::handleInput(AppKeyCode key) {
