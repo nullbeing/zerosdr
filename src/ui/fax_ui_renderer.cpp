@@ -163,13 +163,14 @@ void FaxUIRenderer::renderHelp() {
         "G       AGC ON/OFF",
         "1-4     XSG 4.2/8.3/12.4/16.6M",
         "5-7     JMH 3.6/7.8/14.0M",
-        "8/0     XSQ 16.8/4.2M   9 HLL2",
+        "8/9/0   XSQ 16.8 / HLL2 / XSQ 4.2",
+        "P       CYCLE ALL PRESETS",
         "H       CLOSE HELP",
         "TAB     PAGE MENU",
         "FN+P    SCREENSHOT",
     };
-    for (int i = 0; i < 11; ++i) {
-        drawSmall(18, 42 + i * 8, lines[i], i < 8 ? kText : kDim);
+    for (int i = 0; i < 12; ++i) {
+        drawSmall(18, 40 + i * 8, lines[i], i < 9 ? kText : kDim);
     }
     drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);
 }
