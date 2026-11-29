@@ -262,7 +262,9 @@ void FaxPage::saveImage() {
     }
     if (ok) {
         last_saved_ = path;
-        status_message_ = "SAVED " + path;
+        // Short banner for the screen; the log keeps the full path.
+        status_message_ = "SAVED " +
+            std::filesystem::path(path).filename().string();
         std::cout << "FaxPage: saved " << path << std::endl;
     } else {
         status_message_ = "CANNOT SAVE PNG";

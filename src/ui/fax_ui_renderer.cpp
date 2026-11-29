@@ -144,6 +144,17 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
         drawSmall(8, 136, video, kText);
     }
 
+    // A finished chart keeps the image on screen, so the SAVED / PRESET
+    // message needs a banner over the picture - otherwise the operator
+    // cannot tell that reception ended and the file was written.
+    if (height > 0 && width > 0 && !message.empty()) {
+        const int y = 148;
+        fb_.fillRect(0, y, 320, 12, kPanel);
+        char clipped[54];
+        std::snprintf(clipped, sizeof(clipped), "%s", message.c_str());
+        drawSmall(2, y + 3, clipped, kGreen);
+    }
+
     // Status bar.
     fb_.fillRect(0, 160, 320, 10, kPanel);
     char status[64];
