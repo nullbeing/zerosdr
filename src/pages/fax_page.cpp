@@ -18,6 +18,23 @@ namespace {
 
 constexpr uint32_t kFaxSampleRate = 288000;
 
+// Published frequency minus 1.9 kHz (radiofax is USB; the receiver must tune
+// below the carrier). XSG and JMH are the reliable stations; XSQ is included
+// because it is the one we have decoded here.
+constexpr uint32_t kPresets[] = {
+    4168100,   // XSG 4170
+    8300100,   // XSG 8302
+    12380100,  // XSG 12382
+    16557100,  // XSG 16559
+    3620600,   // JMH 3622.5
+    7793100,   // JMH 7795
+    13986600,  // JMH 13988.5
+    16824400,  // XSQ 16826.3
+    13568100,  // HLL2 13570
+    4197900,   // XSQ 4199.8
+};
+constexpr int kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
+
 std::string imagePath() {
     const char* xdg = std::getenv("XDG_DATA_HOME");
     std::filesystem::path dir;
@@ -158,11 +175,16 @@ void FaxPage::stopDecodeThread() {
 }
 
 void FaxPage::decodeLoop() {
-    iq_samples_.reserve(kFaxSampleRate / 5 * 2);
-    const size_t chunk = kFaxSampleRate / 5;  // ~200 ms
+    // SDRController::getLatestSamples() counts *bytes* of interleaved IQ,
+    // while Decoder::processIQ() counts complex samples. Asking for 57600
+    // bytes but then handing 57600 complex samples to the decoder read past
+    // the buffer and produced a 100 ms garbage gap in every line.
+    const size_t chunk_complex = kFaxSampleRate / 5;  // ~200 ms
+    const size_t chunk_bytes = chunk_complex * 2;
+    iq_samples_.reserve(chunk_bytes);
 
     while (running_.load()) {
-        if (!sdr_.getLatestSamples(iq_samples_, chunk)) {
+        if (!sdr_.getLatestSamples(iq_samples_, chunk_bytes)) {
             usleep(2000);
             continue;
         }
@@ -171,7 +193,8 @@ void FaxPage::decodeLoop() {
             // Feed the raw IQ: the decoder mixes the 1900 Hz subcarrier and
             // discriminates it itself, so the audio AGC/resampler cannot
             // smear the fax phase.
-            decoder_.processIQ(iq_samples_.data(), chunk, kFaxSampleRate);
+            decoder_.processIQ(iq_samples_.data(),
+                               iq_samples_.size() / 2, kFaxSampleRate);
         }
     }
 }
@@ -272,10 +295,12 @@ bool FaxPage::handleInput(AppKeyCode key) {
             return true;
         }
         case APPKEY_R: {
-            std::lock_guard<std::mutex> lock(decoder_mutex_);
-            decoder_.reset();
-            saved_ = false;
-            status_message_.clear();
+            {
+                std::lock_guard<std::mutex> lock(decoder_mutex_);
+                decoder_.reset();
+                saved_ = false;
+                status_message_.clear();
+            }
             render();
             return true;
         }
@@ -302,33 +327,32 @@ bool FaxPage::handleInput(AppKeyCode key) {
             render();
             return true;
         }
+        case APPKEY_0:
         case APPKEY_1:
         case APPKEY_2:
         case APPKEY_3:
         case APPKEY_4:
         case APPKEY_5:
         case APPKEY_6:
-        case APPKEY_7: {
-            // XSQ Guangzhou / HLL2 Seoul night and day channels, already
-            // shifted 1.9 kHz below the published subcarrier.
-            static const uint32_t kPresets[] = {
-                4168100,   // XSG 4170
-                8300100,   // XSG 8302
-                12380100,  // XSG 12382
-                16557100,  // XSG 16559
-                3620600,   // JMH 3622.5
-                7793100,   // JMH 7795
-                13986600,  // JMH 13988.5
-                16824400,  // XSQ 16826.3 (hard to hear)
-                13568100,  // HLL2 13570
-                4197900,   // XSQ 4199.8
-            };
-            const int index = key - APPKEY_1;
-            if (index >= 0 && index < 10) {
+        case APPKEY_7:
+        case APPKEY_8:
+        case APPKEY_9: {
+            const int index = (key == APPKEY_0) ? 9 : (key - APPKEY_1);
+            if (index >= 0 && index < kPresetCount) {
                 frequency_hz_ = kPresets[index];
+                preset_index_ = index;
                 applyTune();
                 status_message_ = "PRESET";
             }
+            render();
+            return true;
+        }
+        case APPKEY_P: {
+            // Some keyboards make 8/9 awkward; P walks every preset.
+            preset_index_ = (preset_index_ + 1) % kPresetCount;
+            frequency_hz_ = kPresets[preset_index_];
+            applyTune();
+            status_message_ = "PRESET";
             render();
             return true;
         }

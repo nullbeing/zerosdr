@@ -66,6 +66,7 @@ private:
     // Radiofax is USB: the published frequency is the 1900 Hz subcarrier, so
     // the receiver (and this page) tunes 1.9 kHz below it. XSQ Guangzhou
     // publishes 16826.3 kHz -> 16824.4 kHz here.
+    int preset_index_ = 0;
     uint32_t frequency_hz_ = 16824400;
     int gain_tenths_ = 402;
     bool agc_ = false;
