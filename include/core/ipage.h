@@ -63,6 +63,13 @@ public:
     virtual void onShortcut(const char* id) { (void)id; }
 
     /**
+     * Page to switch to after a short ESC tap, or nullptr to stay.
+     * PageManager calls this right after forwarding the tap to the page, so
+     * a page with no sub-views can use ESC as "go back to the main page".
+     */
+    virtual const char* backTarget() { return nullptr; }
+
+    /**
      * Get the page name (for display and identification)
      * @return Page name string
      */

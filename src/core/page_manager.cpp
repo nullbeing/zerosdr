@@ -216,6 +216,12 @@ int PageManager::run() {
                 if (current_page) {
                     current_page->handleInput(APPKEY_ESC);
                     current_page->update(0.05f);
+                    // A page without sub-views can ask for the tap to leave
+                    // it, e.g. FAX -> SDR.
+                    const char* back = current_page->backTarget();
+                    if (back && std::strcmp(back, current_page->getName()) != 0) {
+                        switchToPage(back);
+                    }
                 }
             } else {
                 struct timeval now;

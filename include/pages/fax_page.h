@@ -35,6 +35,7 @@ public:
     void onExit() override;
     void update(float delta_time) override;
     bool handleInput(AppKeyCode key) override;
+    const char* backTarget() override;
     const char* getName() const override { return "FAX"; }
     const char* getDescription() const override {
         return "HF Weather Fax";
@@ -50,6 +51,7 @@ private:
     void render();
     void applyTune();
     void saveImage();
+    void restartDecode(const char* message);
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -73,6 +75,7 @@ private:
     int gain_tenths_ = 240;
     bool agc_ = false;
     bool help_visible_ = false;
+    bool back_armed_ = false;  // ESC tap asks PageManager to leave the page
     bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;
     std::string last_saved_;

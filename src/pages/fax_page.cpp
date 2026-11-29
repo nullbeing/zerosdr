@@ -35,6 +35,11 @@ constexpr uint32_t kPresets[] = {
 };
 constexpr int kPresetCount = sizeof(kPresets) / sizeof(kPresets[0]);
 
+constexpr const char* kPresetNames[] = {
+    "XSG", "XSG", "XSG", "XSG", "JMH",
+    "JMH", "JMH", "XSQ", "HLL2", "XSQ",
+};
+
 std::string imagePath() {
     const char* xdg = std::getenv("XDG_DATA_HOME");
     std::filesystem::path dir;
@@ -150,6 +155,9 @@ void FaxPage::onEnter() {
 
 void FaxPage::onExit() {
     std::cout << "FaxPage: Exiting fax mode" << std::endl;
+    // Leaving the page (ESC or Tab) must not throw away a chart the operator
+    // has been receiving for ten minutes.
+    if (decoder_.height() > 0 && !saved_) saveImage();
     if (saved_ || frequency_hz_ != 16824400u) {
         auto& data = AppConfig::instance().data();
         if (!data.contains("fax") || !data["fax"].is_object()) {
@@ -298,7 +306,34 @@ void FaxPage::render() {
     fb_.update();
 }
 
+const char* FaxPage::backTarget() {
+    if (!back_armed_) return nullptr;
+    back_armed_ = false;
+    return "SDR";
+}
+
+// Retuning invalidates the chart that is on screen, so presets drop back to
+// the WAIT screen instead of leaving a half image from the old frequency.
+void FaxPage::restartDecode(const char* message) {
+    {
+        std::lock_guard<std::mutex> lock(decoder_mutex_);
+        decoder_.reset();
+        saved_ = false;
+    }
+    status_message_ = message;
+}
+
 bool FaxPage::handleInput(AppKeyCode key) {
+    if (key == APPKEY_ESC) {
+        if (help_visible_) {
+            help_visible_ = false;
+            render();
+            return true;
+        }
+        // A tap leaves the page; PageManager reads backTarget() next.
+        back_armed_ = true;
+        return true;
+    }
     if (key == APPKEY_H) {
         help_visible_ = !help_visible_;
         render();
@@ -332,6 +367,11 @@ bool FaxPage::handleInput(AppKeyCode key) {
             if (stop) {
                 saveImage();
             }
+            render();
+            return true;
+        }
+        case APPKEY_S: {
+            saveImage();
             render();
             return true;
         }
@@ -383,7 +423,10 @@ bool FaxPage::handleInput(AppKeyCode key) {
                 frequency_hz_ = kPresets[index];
                 preset_index_ = index;
                 applyTune();
-                status_message_ = "PRESET";
+                char message[32];
+                std::snprintf(message, sizeof(message), "%s %.4f",
+                              kPresetNames[index], frequency_hz_ / 1e6);
+                restartDecode(message);
             }
             render();
             return true;
@@ -393,7 +436,10 @@ bool FaxPage::handleInput(AppKeyCode key) {
             preset_index_ = (preset_index_ + 1) % kPresetCount;
             frequency_hz_ = kPresets[preset_index_];
             applyTune();
-            status_message_ = "PRESET";
+            char message[32];
+            std::snprintf(message, sizeof(message), "%s %.4f",
+                          kPresetNames[preset_index_], frequency_hz_ / 1e6);
+            restartDecode(message);
             render();
             return true;
         }

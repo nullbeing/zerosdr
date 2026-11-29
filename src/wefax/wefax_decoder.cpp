@@ -382,7 +382,27 @@ bool Decoder::init(const Config& config) {
     impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
                             impl_->cfg.max_lines,
                         0);
+    // Full reset of the streaming state. Without this reset()/init() left the
+    // old height in place, so R did not return the page to the WAIT screen.
     impl_->state = State::Idle;
+    impl_->samples_in = 0;
+    impl_->samples_dev = 0;
+    impl_->line_anchor = 0;
+    impl_->line_cursor = 0;
+    impl_->line_index = 0;
+    impl_->height = 0;
+    impl_->pixel = 0;
+    impl_->pixel_sum = 0.0f;
+    impl_->pixel_count = 0;
+    impl_->phasing_locked = false;
+    impl_->edge_armed = false;
+    impl_->phasing_white = 0;
+    impl_->phasing_samples = 0;
+    impl_->tone_end_sample = 0;
+    impl_->video = 0.0f;
+    impl_->video_smooth = 0.0f;
+    impl_->previous = std::complex<float>(0.0f, 0.0f);
+    impl_->decim_count = 0;
     return true;
 }
 

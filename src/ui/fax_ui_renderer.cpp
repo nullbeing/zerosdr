@@ -125,10 +125,11 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
         drawText(8, 28, line, kText);
         drawSmall(8, 50, "WAITING FOR APT START TONE", kDim);
         if (message.empty()) {
-            drawSmall(8, 62, "ENTER = START NOW   R = RESET", kDim);
+            drawSmall(8, 62, "ENTER START  ESC BACK  S SAVE", kDim);
         } else {
             drawSmall(8, 62, message.c_str(), kAccent);
         }
+        drawSmall(8, 74, "1-9 PRESET   +/- GAIN   H HELP", kDim);
         // Live tone meters: the operator can tell a fax from data bursts.
         drawMeter(8, 92, 150, "300Hz", decoder.startTone(), kGreen);
         drawMeter(8, 106, 150, "1900Hz", decoder.subcarrier(), kAccent);
@@ -165,20 +166,21 @@ void FaxUIRenderer::renderHelp() {
     drawText(18, 28, "FAX KEYS", kAccent);
     static const char* const lines[] = {
         "ENTER   START NOW / STOP + SAVE",
-        "R       RESET, WAIT FOR START TONE",
+        "R       CLEAR, BACK TO WAIT",
+        "S       SAVE WITHOUT STOPPING",
+        "ESC     BACK TO SDR PAGE",
         "LEFT/RIGHT  TUNE -/+ 100 HZ",
-        "+/-     GAIN",
-        "G       AGC ON/OFF",
+        "+/-     GAIN      G  AGC ON/OFF",
         "1-4     XSG 4.2/8.3/12.4/16.6M",
         "5-7     JMH 3.6/7.8/14.0M",
         "8/9/0   XSQ 16.8 / HLL2 / XSQ 4.2",
         "P       CYCLE ALL PRESETS",
+        "I/M     ROTATE QUARTER TURN",
         "H       CLOSE HELP",
         "TAB     PAGE MENU, FN+P SNAP",
-        "I/M     ROTATE QUARTER TURN",
     };
-    for (int i = 0; i < 12; ++i) {
-        drawSmall(18, 40 + i * 8, lines[i], i < 9 ? kText : kDim);
+    for (int i = 0; i < 13; ++i) {
+        drawSmall(18, 38 + i * 7, lines[i], i < 4 ? kAccent : kText);
     }
     drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);
 }
