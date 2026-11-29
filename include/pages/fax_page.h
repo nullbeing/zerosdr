@@ -52,6 +52,7 @@ private:
     void applyTune();
     void saveImage();
     void restartDecode(const char* message);
+    void autoPhase();
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -76,6 +77,13 @@ private:
     bool agc_ = false;
     bool help_visible_ = false;
     bool back_armed_ = false;  // ESC tap asks PageManager to leave the page
+    // Horizontal wrap of the chart. A manual start lands at an arbitrary
+    // point of the 1810 px line, so the chart can be split in two halves;
+    // this rotates every row so the halves join up. AUTO guesses it from the
+    // widest dark margin, Up/Down nudges it by 20 px.
+    int phase_ = 0;
+    bool auto_phase_done_ = false;
+    int phase_hint_ticks_ = 0;
     bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;
     std::string last_saved_;

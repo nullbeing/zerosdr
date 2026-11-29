@@ -82,7 +82,7 @@ void FaxUIRenderer::drawMeter(int x, int y, int w, const char* label,
 void FaxUIRenderer::render(const wefax::Decoder& decoder,
                            uint32_t frequency_hz, int gain_tenths, bool agc,
                            bool receiving, const std::string& message,
-                           bool rotate) {
+                           bool rotate, int phase) {
     fb_.fillRect(0, 0, 320, 170, kBg);
 
     const int image_h = 158;
@@ -110,10 +110,11 @@ void FaxUIRenderer::render(const wefax::Decoder& decoder,
             for (int x = 0; x < dst_w; ++x) {
                 const int tx = std::min(width - 1,
                                         static_cast<int>(x / scale));
+                const int col = rotate
+                    ? ((src_w - 1 - ty + phase) % src_w + src_w) % src_w
+                    : (tx + phase) % src_w;
                 const uint8_t v =
-                    rotate ? pixels[static_cast<size_t>(tx) * src_w +
-                                    (src_w - 1 - ty)]
-                           : pixels[static_cast<size_t>(ty) * src_w + tx];
+                    pixels[static_cast<size_t>(rotate ? tx : ty) * src_w + col];
                 fb_.drawPixel(ox + x, oy + y, gray565(v));
             }
         }
@@ -169,6 +170,7 @@ void FaxUIRenderer::renderHelp() {
         "R       CLEAR, BACK TO WAIT",
         "S       SAVE WITHOUT STOPPING",
         "ESC     BACK TO SDR PAGE",
+        "UP/DOWN SHIFT CHART PHASE",
         "LEFT/RIGHT  TUNE -/+ 100 HZ",
         "+/-     GAIN      G  AGC ON/OFF",
         "1-4     XSG 4.2/8.3/12.4/16.6M",
@@ -177,9 +179,8 @@ void FaxUIRenderer::renderHelp() {
         "P       CYCLE ALL PRESETS",
         "I/M     ROTATE QUARTER TURN",
         "H       CLOSE HELP",
-        "TAB     PAGE MENU, FN+P SNAP",
     };
-    for (int i = 0; i < 13; ++i) {
+    for (int i = 0; i < 14; ++i) {
         drawSmall(18, 38 + i * 7, lines[i], i < 4 ? kAccent : kText);
     }
     drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);

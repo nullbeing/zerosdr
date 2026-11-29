@@ -13,7 +13,8 @@ public:
 
     void render(const wefax::Decoder& decoder, uint32_t frequency_hz,
                 int gain_tenths, bool agc, bool receiving,
-                const std::string& message, bool rotate = false);
+                const std::string& message, bool rotate = false,
+                int phase = 0);
     void renderHelp();
     void renderDialog(const char* title, const char* message,
                       const char* hint);

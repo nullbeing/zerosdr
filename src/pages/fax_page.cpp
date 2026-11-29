@@ -232,22 +232,32 @@ void FaxPage::saveImage() {
     const std::string path = imagePath();
     const int src_w = decoder_.width();
     const int src_h = decoder_.height();
+    const uint8_t* src = decoder_.pixels();
+    auto src_at = [&](int y, int x) -> uint8_t {
+        const int col = ((x + phase_) % src_w + src_w) % src_w;
+        return src[static_cast<size_t>(y) * src_w + col];
+    };
     bool ok = false;
     if (rotate_) {
         // Same quarter turn as the on-screen view, so the saved file opens
         // the right way up.
         std::vector<uint8_t> turned(static_cast<size_t>(src_w) * src_h);
-        const uint8_t* src = decoder_.pixels();
         for (int y = 0; y < src_w; ++y) {
             for (int x = 0; x < src_h; ++x) {
                 turned[static_cast<size_t>(y) * src_h + x] =
-                    src[static_cast<size_t>(x) * src_w + (src_w - 1 - y)];
+                    src_at(x, (src_w - 1 - y + src_w) % src_w);
             }
         }
         ok = stbi_write_png(path.c_str(), src_h, src_w, 1, turned.data(),
                             src_h) != 0;
+    } else if (phase_ % src_w == 0) {
+        ok = stbi_write_png(path.c_str(), src_w, src_h, 1, src, src_w) != 0;
     } else {
-        ok = stbi_write_png(path.c_str(), src_w, src_h, 1, decoder_.pixels(),
+        std::vector<uint8_t> shifted(static_cast<size_t>(src_w) * src_h);
+        for (int y = 0; y < src_h; ++y)
+            for (int x = 0; x < src_w; ++x)
+                shifted[static_cast<size_t>(y) * src_w + x] = src_at(y, x);
+        ok = stbi_write_png(path.c_str(), src_w, src_h, 1, shifted.data(),
                             src_w) != 0;
     }
     if (ok) {
@@ -291,6 +301,11 @@ void FaxPage::update(float delta_time) {
         done = decoder_.state() == wefax::State::Done;
     }
     if (done && !saved_) saveImage();
+    if (!auto_phase_done_ && decoder_.height() >= 8) {
+        auto_phase_done_ = true;
+        autoPhase();
+    }
+    if (phase_hint_ticks_ > 0) --phase_hint_ticks_;
 
     static int frame = 0;
     if (++frame < 6) return;
@@ -301,7 +316,7 @@ void FaxPage::update(float delta_time) {
 void FaxPage::render() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     ui_.render(decoder_, frequency_hz_, gain_tenths_, agc_, sdr_ready_,
-               status_message_, rotate_);
+               status_message_, rotate_, phase_);
     if (help_visible_) ui_.renderHelp();
     fb_.update();
 }
@@ -320,7 +335,45 @@ void FaxPage::restartDecode(const char* message) {
         decoder_.reset();
         saved_ = false;
     }
+    phase_ = 0;
+    auto_phase_done_ = false;
     status_message_ = message;
+}
+
+// The station's line and our manual start do not share a phase, so the chart
+// arrives rotated: its left margin (a solid black bar) ends up somewhere in
+// the middle. Put the widest black column at x = 0 and the two halves join.
+void FaxPage::autoPhase() {
+    std::lock_guard<std::mutex> lock(decoder_mutex_);
+    const int h = decoder_.height();
+    const int w = decoder_.width();
+    if (h < 6 || w <= 0) return;
+    const uint8_t* px = decoder_.pixels();
+    std::vector<double> profile(static_cast<size_t>(w), 0.0);
+    int rows = 0;
+    for (int y = 0; y < h; y += 3) {
+        const uint8_t* row = px + static_cast<size_t>(y) * w;
+        for (int x = 0; x < w; ++x) profile[x] += row[x];
+        ++rows;
+    }
+    if (rows == 0) return;
+    int best_len = 0, best_start = -1;
+    int run = 0;
+    for (int x = 0; x < w * 2; ++x) {
+        const int col = x % w;
+        if (profile[col] / rows < 60.0 && x < w) {
+            ++run;
+        } else if (x < w) {
+            if (run > best_len) { best_len = run; best_start = x - run; }
+            run = 0;
+        }
+    }
+    if (run > best_len) { best_len = run; best_start = w - run; }
+    if (best_len >= 6 && best_start >= 0) {
+        phase_ = best_start;
+        std::cout << "FaxPage: auto phase " << phase_ << " ("
+                  << best_len << " px margin)" << std::endl;
+    }
 }
 
 bool FaxPage::handleInput(AppKeyCode key) {
@@ -361,11 +414,28 @@ bool FaxPage::handleInput(AppKeyCode key) {
                 if (!stop) {
                     decoder_.startNow();
                     saved_ = false;
+                    phase_ = 0;
+                    auto_phase_done_ = false;
                     status_message_ = "MANUAL START";
                 }
             }
             if (stop) {
                 saveImage();
+            }
+            render();
+            return true;
+        }
+        case APPKEY_UP:
+        case APPKEY_DOWN: {
+            const int w = decoder_.width();
+            if (w > 0) {
+                phase_ += (key == APPKEY_UP) ? 20 : -20;
+                phase_ = ((phase_ % w) + w) % w;
+                auto_phase_done_ = true;  // the operator took over
+                char message[32];
+                std::snprintf(message, sizeof(message), "PHASE %d", phase_);
+                status_message_ = message;
+                phase_hint_ticks_ = 40;
             }
             render();
             return true;
