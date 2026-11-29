@@ -24,7 +24,7 @@ struct Config {
     double deviation_hz = 400.0;
     int lines_per_minute = 120;
     int width = 1810;   // IOC 576: 576 * pi
-    int max_lines = 1200;
+    int max_lines = 2400;  // a full 120 lpm chart is about 20 minutes
 };
 
 /**
