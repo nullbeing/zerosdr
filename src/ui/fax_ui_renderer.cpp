@@ -195,10 +195,11 @@ void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
     std::snprintf(buf, sizeof(buf), "%.4fM", view.frequency_hz / 1e6);
     drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
     if (view.snr_db > 0.5f) {
-        std::snprintf(buf, sizeof(buf), "SNR %.0f", view.snr_db);
         const uint16_t c = view.snr_db >= 15.0f ? kGreen
                           : view.snr_db >= 6.0f ? kAccent : kDim;
-        drawSmall(320 - smallWidth(buf) - 34, y + 1, buf, c);
+        drawSmall(240, y + 1, "SNR", kDim);
+        std::snprintf(buf, sizeof(buf), "%3.0f", view.snr_db);
+        drawSmall(268, y + 1, buf, c);
     }
     std::snprintf(buf, sizeof(buf), "-%.0fk", (view.span_hz / 2) / 1000.0);
     drawSmall(2, y + h - 9, buf, kDim);
@@ -274,21 +275,31 @@ void FaxUIRenderer::drawWait(int y, int h, const FaxView& view) {
     drawMeter(8, my + 11, 168, "1900Hz", view.decoder.subcarrier(), kAccent);
     drawMeter(8, my + 22, 168, "450Hz", view.decoder.stopTone(), kDim);
 
-    char video[32];
+    // Fixed columns: the value fields have a constant width, so the labels
+    // never move while the numbers change.
     const uint16_t snr_color = view.snr_db >= 15.0f ? kGreen
                                : view.snr_db >= 6.0f ? kAccent
                                                      : kDim;
-    std::snprintf(video, sizeof(video), "SNR %+4.0f dB", view.snr_db);
-    drawSmall(188, my, video, snr_color);
+    char value[16];
+    drawSmall(188, my, "SNR", kDim);
+    std::snprintf(value, sizeof(value), "%+3.0f", view.snr_db);
+    drawSmall(216, my, value, snr_color);
+    drawSmall(244, my, "dB", kDim);
+
+    drawSmall(188, my + 11, "OFF", kDim);
     if (view.snr_db >= 6.0f) {
-        std::snprintf(video, sizeof(video), "OFF %+5.0f Hz", view.carrier_off_hz);
+        std::snprintf(value, sizeof(value), "%+5.0f", view.carrier_off_hz);
     } else {
-        std::snprintf(video, sizeof(video), "OFF    -- Hz");
+        std::snprintf(value, sizeof(value), "%5s", "--");
     }
-    drawSmall(188, my + 11, video, kText);
-    std::snprintf(video, sizeof(video), "VIDEO %3d%%",
+    drawSmall(216, my + 11, value, kText);
+    drawSmall(260, my + 11, "Hz", kDim);
+
+    drawSmall(188, my + 22, "VIDEO", kDim);
+    std::snprintf(value, sizeof(value), "%3d",
                   static_cast<int>(view.decoder.video() * 100.0f));
-    drawSmall(188, my + 22, video, kText);
+    drawSmall(230, my + 22, value, kText);
+    drawSmall(252, my + 22, "%", kDim);
 }
 
 void FaxUIRenderer::drawStatus(const FaxView& view) {
