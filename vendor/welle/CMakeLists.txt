@@ -41,6 +41,12 @@ add_library(welle_dab STATIC
     src/various/profiling.cpp
 )
 target_compile_definitions(welle_dab PUBLIC DABLIN_AAC_FAAD2)
+# The DSP code is dominated by std::complex<float> multiplies. Without
+# -fcx-limited-range every one of them calls libgcc's NaN-checking __mulsc3.
+# Samples are bounded 8-bit IQ, so the plain formula is exact enough.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(welle_dab PRIVATE -O3 -fcx-limited-range)
+endif()
 target_include_directories(welle_dab SYSTEM PUBLIC src/backend src/input src/various
     "${FFTW_INCLUDE_DIR}" "${FAAD_INCLUDE_DIR}" "${MPG123_INCLUDE_DIR}")
 target_include_directories(welle_dab PRIVATE src src/libs/fec)

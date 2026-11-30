@@ -296,6 +296,15 @@ target_include_directories(scanner_dsp_test PRIVATE
 )
 target_link_libraries(scanner_dsp_test PRIVATE ${M_LIB})
 
+# Viterbi NEON vs portable equivalence test (development helper).
+add_executable(viterbi_neon_test
+    tests/viterbi_neon_test.cpp
+)
+target_include_directories(viterbi_neon_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(viterbi_neon_test PRIVATE welle_dab)
+
 # Link libraries
 target_link_libraries(zerosdr PRIVATE
     ${RTL_SDR_LIB}

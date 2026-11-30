@@ -43,6 +43,8 @@ class Viterbi
         Viterbi(const Viterbi& other) = delete;
         Viterbi& operator=(const Viterbi& other) = delete;
         void deconvolve(softbit_t *input, uint8_t *output);
+        //  Tests set this to compare the NEON path with the portable one.
+        static bool forceGeneric;
 
     private:
         struct v    vp;
@@ -61,6 +63,12 @@ class Viterbi
                                 uint8_t *data, /* Decoded output data */
                                 int16_t nbits, /* Number of data bits */
                                 uint16_t endstate); /*Terminal encoder state */
+
+#if (defined(__ARM_NEON) && defined(__aarch64__))
+        void update_viterbi_blk_NEON( struct v *vp,
+                                      COMPUTETYPE *syms,
+                                      int16_t nbits);
+#endif
 
         void BFLY( int i, int s, COMPUTETYPE * syms, struct v * vp, decision_t * d);
 

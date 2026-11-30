@@ -13,6 +13,9 @@
 #include <exception>
 #include <iostream>
 #include <utility>
+#if (defined(__ARM_NEON) && defined(__aarch64__))
+#  include <arm_neon.h>
+#endif
 
 namespace dab {
 namespace {
@@ -61,12 +64,25 @@ public:
             }
             const int32_t block = std::min(count - copied,
                 static_cast<int32_t>((iq_.size() - position_) / 2));
-            for (int32_t i = 0; i < block; ++i) {
-                const float in_phase = (iq_[position_] - 127.5f) / 128.0f;
-                const float quadrature = (iq_[position_ + 1] - 127.5f) / 128.0f;
-                output[copied++] = {in_phase, quadrature};
-                position_ += 2;
+            // (byte - 127.5) / 128 for interleaved I/Q bytes; std::complex<float>
+            // is two adjacent floats, so the bytes convert in one flat run.
+            float* out = reinterpret_cast<float*>(output + copied);
+            const uint8_t* in = iq_.data() + position_;
+            const int32_t count = block * 2;
+            int32_t n = 0;
+#if (defined(__ARM_NEON) && defined(__aarch64__))
+            const float32x4_t offset = vdupq_n_f32(127.5f);
+            for (; n + 8 <= count; n += 8) {
+                const uint16x8_t wide = vmovl_u8(vld1_u8(in + n));
+                const float32x4_t lo = vcvtq_f32_u32(vmovl_u16(vget_low_u16(wide)));
+                const float32x4_t hi = vcvtq_f32_u32(vmovl_u16(vget_high_u16(wide)));
+                vst1q_f32(out + n, vmulq_n_f32(vsubq_f32(lo, offset), 1.0f / 128.0f));
+                vst1q_f32(out + n + 4, vmulq_n_f32(vsubq_f32(hi, offset), 1.0f / 128.0f));
             }
+#endif
+            for (; n < count; ++n) out[n] = (in[n] - 127.5f) / 128.0f;
+            copied += block;
+            position_ += count;
         }
         return copied;
     }
