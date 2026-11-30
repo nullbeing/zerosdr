@@ -52,6 +52,8 @@ public:
     const char* getName() const override { return "ADSB"; }
     const char* getDescription() const override { return "ADSB Aircraft Tracker"; }
 
+    void releaseReceiver();
+
 private:
     // References to shared services
     Framebuffer& fb_;

@@ -91,13 +91,15 @@ void ADSBPage::cleanup() {
     std::cout << "ADSBPage: Cleaning up..." << std::endl;
 
     // Stop readsb on cleanup (program exit)
-    if (readsb_) {
-        readsb_->stop();
-        readsb_.reset();
-    }
+    releaseReceiver();
+    readsb_.reset();
 
     aircraft_db_.clear();
     aircraft_list_.clear();
+}
+
+void ADSBPage::releaseReceiver() {
+    if (readsb_) readsb_->stop();
 }
 
 void ADSBPage::onEnter() {

@@ -18,6 +18,7 @@
 #include "pages/aprs_page.h"
 #include "pages/acars_page.h"
 #include "pages/scanner_page.h"
+#include "pages/dab_page.h"
 #include "app_config.h"
 #include "screenshot.h"
 #include "version.h"
@@ -257,6 +258,7 @@ int main(int argc, char* argv[]) {
     page_manager.registerPage(std::make_unique<RfiPage>(fb, sdr));
 
     auto adsb_page = std::make_unique<ADSBPage>(fb, sdr, input, adsb_ui, radar_ui);
+    auto* adsb = adsb_page.get();
     page_manager.registerPage(std::move(adsb_page));
 
     auto ais_page = std::make_unique<AisPage>(fb, sdr, input, ais_ui);
@@ -270,8 +272,8 @@ int main(int argc, char* argv[]) {
 
     page_manager.registerPage(
         std::make_unique<ScannerPage>(fb, sdr, audio_output, input));
-
-    std::cout << "Starting main loop with " << 8 << " pages..." << std::endl;
+    page_manager.registerPage(std::make_unique<DabPage>(fb, sdr, audio_output,
+        [adsb] { adsb->releaseReceiver(); }));
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

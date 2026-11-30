@@ -11,9 +11,12 @@ AudioOutput::~AudioOutput() {
     close();
 }
 
-bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channels) {
+bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channels,
+                       bool nonblocking) {
     this->sample_rate = sample_rate;
     this->channels = channels;
+    nonblocking_ = nonblocking;
+    const int open_mode = nonblocking_ ? SND_PCM_NONBLOCK : 0;
 
     int err;
 
@@ -21,7 +24,7 @@ bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channe
     // route is missing, fall back to the usual bridges: the PulseAudio
     // plugin (libasound2-plugins), PipeWire's own ALSA plugin, then the
     // codec card directly.
-    err = snd_pcm_open(&pcm_handle, device_name, SND_PCM_STREAM_PLAYBACK, 0);
+    err = snd_pcm_open(&pcm_handle, device_name, SND_PCM_STREAM_PLAYBACK, open_mode);
     if (err < 0) {
         static const char* const kFallbacks[] = {
             "pulse", "pipewire", "plughw:1,0", "plughw:0,0",
@@ -29,7 +32,7 @@ bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channe
         const int primary_err = err;
         for (const char* alt : kFallbacks) {
             if (std::strcmp(alt, device_name) == 0) continue;
-            err = snd_pcm_open(&pcm_handle, alt, SND_PCM_STREAM_PLAYBACK, 0);
+            err = snd_pcm_open(&pcm_handle, alt, SND_PCM_STREAM_PLAYBACK, open_mode);
             if (err >= 0) {
                 std::cout << "Audio device: " << alt << " (fallback from "
                           << device_name << ")" << std::endl;
@@ -134,15 +137,18 @@ bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channe
     // Prime the buffer with silence. The audio thread needs up to ~200 ms
     // to collect and demodulate its first chunk; without this cushion ALSA
     // reports a short burst of underruns at startup.
-    std::vector<int16_t> silence(static_cast<size_t>(buffer_size) * channels, 0);
-    write(silence);
+    if (!nonblocking_) {
+        std::vector<int16_t> silence(static_cast<size_t>(buffer_size) * channels, 0);
+        write(silence);
+    }
 
     return true;
 }
 
-void AudioOutput::close() {
+void AudioOutput::close(bool drain) {
     if (pcm_handle != nullptr) {
-        snd_pcm_drain(pcm_handle);
+        if (drain) snd_pcm_drain(pcm_handle);
+        else snd_pcm_drop(pcm_handle);
         snd_pcm_close(pcm_handle);
         pcm_handle = nullptr;
     }
@@ -164,6 +170,7 @@ bool AudioOutput::write(const std::vector<int16_t>& samples) {
             frames - total);
 
         if (written < 0) {
+            if (written == -EAGAIN && nonblocking_) return total > 0;
             if (written == -EPIPE) {
                 if (!quiet_) std::cerr << "Audio buffer underrun" << std::endl;
                 if (++recoveries > 4) return false;
@@ -221,6 +228,7 @@ bool AudioOutput::recover(int err) {
     } else if (err == -ESTRPIPE) {
         // Stream suspended
         while ((err = snd_pcm_resume(pcm_handle)) == -EAGAIN) {
+            if (nonblocking_) return false;
             usleep(100000); // Wait 100ms
         }
         if (err < 0) {

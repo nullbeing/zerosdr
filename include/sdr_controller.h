@@ -37,6 +37,8 @@ public:
 
     // Get continuous IQ samples from ring buffer (consumes them)
     bool getLatestSamples(std::vector<uint8_t>& samples, size_t count);
+    // Number of unread bytes, with two interleaved bytes per IQ sample.
+    size_t getAvailableSamples() const;
 
     // Copy the most recent IQ samples without consuming them (for FFT/UI)
     bool getLatestSamplesSnapshot(std::vector<uint8_t>& samples, size_t count);
@@ -69,9 +71,6 @@ private:
 
     static void rtlsdr_callback(unsigned char* buf, uint32_t len, void* ctx);
     void captureLoop();
-
-    // Helper: get available samples in ring buffer
-    size_t getAvailableSamples() const;
 };
 
 #endif // SDR_CONTROLLER_H

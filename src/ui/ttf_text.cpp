@@ -5,6 +5,28 @@
 #include <algorithm>
 #include <cstring>
 
+namespace {
+
+uint32_t nextCodepoint(const char*& text) {
+    const auto lead = static_cast<unsigned char>(*text++);
+    if (lead < 0x80) return lead;
+    if (lead < 0xC2 || lead > 0xF4) return 0xFFFD;
+    const int length = lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    uint32_t codepoint = lead & (0x7F >> length);
+    for (int i = 1; i < length; ++i) {
+        const auto tail = static_cast<unsigned char>(*text);
+        if ((tail & 0xC0) != 0x80) return 0xFFFD;
+        ++text;
+        codepoint = (codepoint << 6) | (tail & 0x3F);
+    }
+    const uint32_t minimum[] = {0, 0, 0x80, 0x800, 0x10000};
+    if (codepoint < minimum[length] || codepoint > 0x10FFFF ||
+        (codepoint >= 0xD800 && codepoint <= 0xDFFF)) return 0xFFFD;
+    return codepoint;
+}
+
+}  // namespace
+
 bool loadDefaultUiFont(TtfText& font, int pixel_size) {
     static const char* kFonts[] = {
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
@@ -56,7 +78,7 @@ bool TtfText::load(const char* path, int pixel_size) {
     return true;
 }
 
-const TtfText::Glyph* TtfText::glyphFor(unsigned char c) const {
+const TtfText::Glyph* TtfText::glyphFor(uint32_t c) const {
     if (face_ == nullptr) return nullptr;
 
     auto it = cache_.find(c);
@@ -86,21 +108,22 @@ const TtfText::Glyph* TtfText::glyphFor(unsigned char c) const {
 int TtfText::textWidth(const char* text) const {
     if (face_ == nullptr || text == nullptr) return 0;
     int width = 0;
-    for (const char* p = text; *p; ++p) {
-        const Glyph* g = glyphFor(static_cast<unsigned char>(*p));
+    for (const char* p = text; *p;) {
+        const Glyph* g = glyphFor(nextCodepoint(p));
         width += g ? g->advance : pixel_size_ / 2;
     }
     return width;
 }
 
 void TtfText::draw(Framebuffer& fb, int x, int baseline, const char* text,
-                   uint16_t color, uint8_t alpha) const {
+                   uint16_t color, uint8_t alpha, int max_width) const {
     if (face_ == nullptr || text == nullptr) return;
 
     int pen = x;
-    for (const char* p = text; *p; ++p) {
-        const Glyph* g = glyphFor(static_cast<unsigned char>(*p));
+    for (const char* p = text; *p;) {
+        const Glyph* g = glyphFor(nextCodepoint(p));
         if (g == nullptr) continue;
+        if (max_width >= 0 && pen - x + std::max(g->advance, g->bearing_x + g->width) > max_width) break;
 
         const int gx = pen + g->bearing_x;
         const int gy = baseline - g->bearing_y;

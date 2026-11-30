@@ -35,9 +35,9 @@ public:
 
     int textWidth(const char* text) const;
 
-    /** Draw text with its baseline at `baseline`. */
+    /** Draw UTF-8 text with its baseline at `baseline`. */
     void draw(Framebuffer& fb, int x, int baseline, const char* text,
-              uint16_t color, uint8_t alpha = 255) const;
+              uint16_t color, uint8_t alpha = 255, int max_width = -1) const;
 
 private:
     struct Glyph {
@@ -49,13 +49,13 @@ private:
         std::vector<uint8_t> coverage;
     };
 
-    const Glyph* glyphFor(unsigned char c) const;
+    const Glyph* glyphFor(uint32_t codepoint) const;
 
     FT_Library library_ = nullptr;
     FT_Face face_ = nullptr;
     int pixel_size_ = 0;
     int height_ = 0;
-    mutable std::unordered_map<unsigned char, Glyph> cache_;
+    mutable std::unordered_map<uint32_t, Glyph> cache_;
 };
 
 /** Load the first available UI font (DejaVu Mono Bold, Liberation Mono

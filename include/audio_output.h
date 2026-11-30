@@ -12,12 +12,13 @@ public:
 
     bool init(const char* device_name = "default",
               uint32_t sample_rate = 48000,
-              int channels = 1);
-    void close();
+              int channels = 1,
+              bool nonblocking = false);
+    void close(bool drain = true);
 
     bool isOpen() const { return pcm_handle != nullptr; }
 
-    // Write audio samples to playback buffer (non-blocking)
+    // Write interleaved audio samples to the playback buffer.
     bool write(const std::vector<int16_t>& samples);
 
     // Available frames in ALSA buffer (to avoid overflow)
@@ -34,6 +35,7 @@ private:
     snd_pcm_uframes_t period_size;
     snd_pcm_uframes_t buffer_size;
     bool quiet_ = false;
+    bool nonblocking_ = false;
 
     bool recover(int err);
 };
