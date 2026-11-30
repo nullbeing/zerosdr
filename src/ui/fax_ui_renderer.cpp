@@ -22,6 +22,14 @@ uint16_t gray565(int value) {
 FaxUIRenderer::FaxUIRenderer(Framebuffer& fb) : fb_(fb) {}
 
 void FaxUIRenderer::drawText(int x, int y, const char* text, uint16_t color) {
+    if (!big_font_loaded_) {
+        big_font_loaded_ = true;
+        loadDefaultUiFont(big_font_, 15);
+    }
+    if (big_font_.valid()) {
+        big_font_.draw(fb_, x, y + 14, text, color);
+        return;
+    }
     int cursor = x;
     for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
         const char c = *p;
@@ -267,7 +275,8 @@ void FaxUIRenderer::drawWait(int y, int h, const FaxView& view) {
         drawSmall(8, y + 37, view.station.c_str(), kAccent);
     }
     if (!view.message.empty()) {
-        drawSmall(110, y + 37, view.message.c_str(), kDim);
+        const bool alert = view.message.rfind("FAX ON AIR", 0) == 0;
+        drawSmall(110, y + 37, view.message.c_str(), alert ? kAccent : kDim);
     }
 
     const int my = y + 48;

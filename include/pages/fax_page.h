@@ -91,6 +91,7 @@ private:
     int phase_ = 0;
     bool auto_phase_done_ = false;
     float auto_phase_accum_ = 0.0f;
+    float join_hint_ = 0.0f;  // seconds a chart has been seen mid-flight
     int phase_hint_ticks_ = 0;
     bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;
@@ -113,6 +114,8 @@ private:
     float spec_accum_ = 0.0f;
     float spec_min_db_ = -110.0f;
     float spec_max_db_ = -60.0f;
+    float snr_db_ = 0.0f;
+    float carrier_off_hz_ = 0.0f;
     bool strip_ = true;   // spectrum + waterfall above the chart
 
     std::vector<FaxPreset> presets_;

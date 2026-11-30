@@ -2,6 +2,7 @@
 #define FAX_UI_RENDERER_H
 
 #include "framebuffer.h"
+#include "ui/ttf_text.h"
 #include "wefax/wefax_decoder.h"
 
 #include <cstdint>
@@ -42,6 +43,9 @@ struct FaxView {
     double sample_rate = 288000.0;
     double span_hz = 16000.0;         // displayed span, +-span/2
 
+    float snr_db = 0.0f;        // fax channel SNR, dB
+    float carrier_off_hz = 0.0f; // strongest tone relative to +1.9 kHz
+
     const uint8_t* waterfall = nullptr;  // wf_height rows of wf_width
     int wf_width = 0;
     int wf_height = 0;
@@ -75,6 +79,10 @@ private:
     void drawPresetList(const FaxView& view);
 
     Framebuffer& fb_;
+    // Same face as the ADSB status bar (DejaVu Sans Mono Bold, FreeType),
+    // used for the large fax text; falls back to the 8x16 bitmap font.
+    mutable TtfText big_font_;
+    mutable bool big_font_loaded_ = false;
 
     static constexpr uint16_t kBg = 0x0841;
     static constexpr uint16_t kPanel = 0x10A2;

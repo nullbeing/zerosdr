@@ -299,6 +299,23 @@ void FaxPage::update(float delta_time) {
 
     updateSpectrum(delta_time);
 
+    // A chart that is already on the air never sends another 300 Hz start
+    // tone, so waiting can look like a dead page. Tell the operator to join.
+    {
+        std::lock_guard<std::mutex> lock(decoder_mutex_);
+        const bool idle = decoder_.state() == wefax::State::Idle;
+        const float vid = decoder_.video();
+        const bool active = idle && decoder_.subcarrier() > 0.20f &&
+                            vid > 0.15f && vid < 0.85f;
+        if (active) join_hint_ += delta_time; else join_hint_ = 0.0f;
+        if (join_hint_ > 2.0f && status_message_.empty()) {
+            status_message_ = "FAX ON AIR - ENTER";
+        } else if (join_hint_ <= 2.0f &&
+                   status_message_ == "FAX ON AIR - ENTER") {
+            status_message_.clear();
+        }
+    }
+
     bool done = false;
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);

@@ -92,8 +92,9 @@ struct Decoder::Impl {
     float stop_tone = 0.0f;
     float subcarrier = 0.0f;
 
-    std::vector<float> block;   // IQ window for the 1900 Hz meter (10 ms)
-    size_t block_fill = 0;
+    double filt_acc = 0.0;  // carrier power after the NCO and low-pass
+    double in_acc = 0.0;    // input power
+    int meter_count = 0;
     std::vector<float> vblock;  // video window for the APT tones (10 ms)
     size_t vfill = 0;
 
@@ -113,7 +114,9 @@ struct Decoder::Impl {
     std::vector<uint8_t> image;
     int height = 0;
 
-    int start_run = 0;
+    bool start_hist[10] = {false};
+    int start_hist_pos = 0;
+    int start_votes = 0;
     int silence_run = 0;
     int stop_run = 0;
 
@@ -137,26 +140,20 @@ struct Decoder::Impl {
             lpf_i[i].lowPass(1200.0, rate);
             lpf_q[i].lowPass(1200.0, rate);
         }
-        block.assign(static_cast<size_t>(std::lround(rate * 0.01)), 0.0f);
-        block_fill = 0;
+        filt_acc = in_acc = 0.0;
+        meter_count = 0;
         const double vrate = rate / static_cast<double>(decim);
         vblock.assign(static_cast<size_t>(std::lround(vrate * 0.01)), 0.0f);
         vfill = 0;
-        start_run = 0;
+        for (int i = 0; i < 10; ++i) start_hist[i] = false;
+        start_hist_pos = 0;
+        start_votes = 0;
         silence_run = 0;
         stop_run = 0;
         start_tone = stop_tone = subcarrier = 0.0f;
     }
 
     void pushSample(float in_i, float in_q) {
-        // The 1900 Hz subcarrier meter is the only tone that lives in the IQ
-        // itself; the APT tones are measured on the video below.
-        block[block_fill++] = in_i;
-        if (block_fill == block.size()) {
-            subcarrier = toneRatio(block.data(), block.size(),
-                                   cfg.subcarrier_hz, input_rate);
-            block_fill = 0;
-        }
 
         nco_cos = static_cast<float>(std::cos(nco_phase));
         nco_sin = static_cast<float>(std::sin(nco_phase));
@@ -172,6 +169,20 @@ struct Decoder::Impl {
             fq = lpf_q[stage].process(fq);
         }
         const std::complex<float> filtered(fi, fq);
+
+        // Carrier-in-the-passband meter: after the 1900 Hz NCO the carrier is
+        // DC, so the filtered power over the unfiltered power is ~1 for a fax
+        // and ~0.09 for noise. A plain Goertzel at 1900 Hz read zero on a
+        // modulated carrier, which made the meter useless.
+        ++meter_count;
+        filt_acc += fi * fi + fq * fq;
+        in_acc += in_i * in_i + in_q * in_q;
+        if (meter_count >= 288) {  // 1 ms at 288 kHz
+            meter_count = 0;
+            const double r = in_acc > 1e-12 ? std::sqrt(filt_acc / in_acc) : 0.0;
+            subcarrier = clamp01(static_cast<float>(r) * 1.5f);
+            filt_acc = in_acc = 0.0;
+        }
 
         if (++decim_count >= decim) {
             decim_count = 0;
@@ -286,20 +297,21 @@ struct Decoder::Impl {
                 stop_tone = toneRatio(centered.data(), centered.size(),
                                       450.0, vrate);
 
-                // A real APT tone is a clean sine (ratio ~1.0); noise can
-                // spike above 0.3 for a block but not for ten in a row, so
-                // keep a high threshold as well.
-                if (start_tone > 0.45f) {
-                    // Start from WAIT and also from DONE: the finished chart
-                    // is already saved, so unattended reception can roll on
-                    // to the next scheduled chart.
-                    if (++start_run >= 10 &&
-                        (state == State::Idle || state == State::Done)) {
+                // Sliding vote over the last ten 10 ms blocks: eight of ten
+                // above 0.35 is a real APT tone, while fading only drops a
+                // few blocks and noise never keeps eight blocks up.
+                const bool on = start_tone > 0.35f;
+                start_votes -= start_hist[start_hist_pos] ? 1 : 0;
+                start_hist[start_hist_pos] = on;
+                start_votes += on ? 1 : 0;
+                start_hist_pos = (start_hist_pos + 1) % 10;
+
+                if (start_votes >= 8) {
+                    if (state == State::Idle || state == State::Done) {
                         state = State::StartTone;
                     }
                     silence_run = 0;
                 } else {
-                    start_run = 0;
                     if (state == State::StartTone) {
                         if (++silence_run >= 3) {
                             state = State::Phasing;
@@ -415,10 +427,14 @@ bool Decoder::init(const Config& config) {
     // place while the 288 kHz IQ stream kept arriving, and every line came
     // out as noise.
     impl_->input_rate = 0.0;
-    impl_->block.assign(480, 0.0f);   // 10 ms at 48 kHz
     impl_->vblock.assign(120, 0.0f);  // 10 ms of 12 kHz video
     impl_->vfill = 0;
     impl_->start_tone = impl_->stop_tone = impl_->subcarrier = 0.0f;
+    for (int i = 0; i < 10; ++i) impl_->start_hist[i] = false;
+    impl_->start_hist_pos = 0;
+    impl_->start_votes = 0;
+    impl_->silence_run = 0;
+    impl_->stop_run = 0;
     impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
                             impl_->cfg.max_lines,
                         0);
