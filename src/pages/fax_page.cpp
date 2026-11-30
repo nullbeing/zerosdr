@@ -339,6 +339,8 @@ void FaxPage::render() {
     view.spectrum_bins = static_cast<int>(spectrum_.size());
     view.spec_min_db = spec_min_db_;
     view.spec_max_db = spec_max_db_;
+    view.snr_db = snr_db_;
+    view.carrier_off_hz = carrier_off_hz_;
     view.sample_rate = kFaxSampleRate;
     view.span_hz = 16000.0;
     view.waterfall = waterfall_.data();
@@ -504,6 +506,25 @@ void FaxPage::updateSpectrum(float delta_time) {
     const float floor_db = sorted[mid];
     spec_min_db_ = floor_db + 4.0f;
     spec_max_db_ = floor_db + 44.0f;
+
+    // SNR of the fax channel: strongest tone between 400 and 3400 Hz above
+    // the carrier, referenced to the band noise floor. The offset tells how
+    // far the station is from our 1900 Hz assumption.
+    const int bins = static_cast<int>(spectrum_.size());
+    int peak_bin = -1;
+    float peak_db = -999.0f;
+    for (int i = 1; i < bins - 1; ++i) {
+        const double hz = (i - bins / 2.0) * kFaxSampleRate / bins;
+        if (hz > 400.0 && hz < 3400.0 && spectrum_[i] > peak_db) {
+            peak_db = spectrum_[i];
+            peak_bin = i;
+        }
+    }
+    if (peak_bin >= 0) {
+        snr_db_ = peak_db - floor_db;
+        const double hz = (peak_bin - bins / 2.0) * kFaxSampleRate / bins;
+        carrier_off_hz_ = static_cast<float>(hz - 1900.0);
+    }
 
     if (waterfall_.size() == static_cast<size_t>(kWfWidth) * kWfHeight) {
         uint8_t* row = waterfall_.data() +

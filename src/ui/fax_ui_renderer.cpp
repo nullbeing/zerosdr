@@ -194,6 +194,12 @@ void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
     // Which band the panadapter is looking at, right above the centre marker.
     std::snprintf(buf, sizeof(buf), "%.4fM", view.frequency_hz / 1e6);
     drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
+    if (view.snr_db > 0.5f) {
+        std::snprintf(buf, sizeof(buf), "SNR %.0f", view.snr_db);
+        const uint16_t c = view.snr_db >= 15.0f ? kGreen
+                          : view.snr_db >= 6.0f ? kAccent : kDim;
+        drawSmall(320 - smallWidth(buf) - 34, y + 1, buf, c);
+    }
     std::snprintf(buf, sizeof(buf), "-%.0fk", (view.span_hz / 2) / 1000.0);
     drawSmall(2, y + h - 9, buf, kDim);
     std::snprintf(buf, sizeof(buf), "+%.0fk", (view.span_hz / 2) / 1000.0);
@@ -269,11 +275,20 @@ void FaxUIRenderer::drawWait(int y, int h, const FaxView& view) {
     drawMeter(8, my + 22, 168, "450Hz", view.decoder.stopTone(), kDim);
 
     char video[32];
+    const uint16_t snr_color = view.snr_db >= 15.0f ? kGreen
+                               : view.snr_db >= 6.0f ? kAccent
+                                                     : kDim;
+    std::snprintf(video, sizeof(video), "SNR %+4.0f dB", view.snr_db);
+    drawSmall(188, my, video, snr_color);
+    if (view.snr_db >= 6.0f) {
+        std::snprintf(video, sizeof(video), "OFF %+5.0f Hz", view.carrier_off_hz);
+    } else {
+        std::snprintf(video, sizeof(video), "OFF    -- Hz");
+    }
+    drawSmall(188, my + 11, video, kText);
     std::snprintf(video, sizeof(video), "VIDEO %3d%%",
                   static_cast<int>(view.decoder.video() * 100.0f));
-    drawSmall(188, my, video, kText);
-    drawSmall(188, my + 11, "L PRESETS", kText);
-    drawSmall(188, my + 22, "ENTER START", kText);
+    drawSmall(188, my + 22, video, kText);
 }
 
 void FaxUIRenderer::drawStatus(const FaxView& view) {
@@ -327,27 +342,38 @@ void FaxUIRenderer::drawPresetList(const FaxView& view) {
 }
 
 void FaxUIRenderer::renderHelp() {
-    fb_.fillRect(6, 16, 308, 140, kPanel);
-    fb_.drawRect(6, 16, 308, 140, kText);
-    drawText(16, 20, "FAX KEYS", kAccent);
-    // Eight pixel font with nine pixel leading: one pixel of air per line,
-    // otherwise the glyphs touch. Twelve lines fit the 128 px panel.
-    static const char* const lines[] = {
-        "ENTER   START NOW / STOP + SAVE",
-        "R  CLEAR     S  SAVE     ESC  BACK",
-        "L       PRESET LIST (ARROWS+ENTER)",
-        "U  ADD CURRENT FREQ   D  DEL CUSTOM",
-        "1-0 QUICK PRESET      P  CYCLE",
-        "LEFT/RIGHT  FINE TUNE -/+ 100 HZ",
-        "+/- GAIN    G AGC    SHIFT+Z STRIP",
-        "UP/DOWN SHIFT CHART PHASE",
-        "A  AUTO ALIGN    I/M  ROTATE 90",
-        "H  CLOSE HELP    TAB  PAGE MENU",
-        "FN+P  SCREENSHOT",
-        "TUNE 1.9 kHz BELOW THE PUBLISHED FREQ",
+    fb_.fillRect(4, 12, 312, 146, kPanel);
+    fb_.drawRect(4, 12, 312, 146, kText);
+    drawText(12, 16, "FAX KEYS", kAccent);
+    drawSmall(252, 22, "H = CLOSE", kDim);
+
+    // Two clean columns: key at x=12, description at x=60. Nine pixel
+    // leading keeps the 6x8 glyphs from touching.
+    struct Row {
+        const char* key;
+        const char* text;
+        bool dim;
     };
-    for (int i = 0; i < 12; ++i) {
-        drawSmall(16, 40 + i * 9, lines[i], i < 5 ? kText : kDim);
+    static const Row rows[] = {
+        {"ENTER", "start now / stop + save", false},
+        {"R", "clear, back to WAIT", false},
+        {"S", "save image now", false},
+        {"ESC", "back to SDR page", false},
+        {"L", "preset list", false},
+        {"1-0", "quick preset, P = next", false},
+        {"<- ->", "fine tune 100 Hz", false},
+        {"+ -", "gain, G = AGC", false},
+        {"UP/DN", "shift chart phase", false},
+        {"I/M", "rotate 90 degrees", false},
+        {"A", "auto align", false},
+        {"SHIFT+Z", "panadapter strip on/off", false},
+        {"", "1.9 kHz below the published carrier", true},
+    };
+    int y = 38;
+    for (const Row& r : rows) {
+        if (r.key[0] != '\0') drawSmall(12, y, r.key, kAccent);
+        drawSmall(r.dim ? 12 : 68, y, r.text, r.dim ? kDim : kText);
+        y += 9;
     }
 }
 
