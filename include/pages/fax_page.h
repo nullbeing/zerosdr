@@ -92,6 +92,7 @@ private:
     bool auto_phase_done_ = false;
     float auto_phase_accum_ = 0.0f;
     float join_hint_ = 0.0f;  // seconds a chart has been seen mid-flight
+    float done_hold_ = 0.0f;  // time the finished chart stays on screen
     int phase_hint_ticks_ = 0;
     bool rotate_ = false;  // quarter-turn the chart for portrait transmissions
     bool saved_ = false;

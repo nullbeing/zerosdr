@@ -2,7 +2,6 @@
 #define FAX_UI_RENDERER_H
 
 #include "framebuffer.h"
-#include "ui/ttf_text.h"
 #include "wefax/wefax_decoder.h"
 
 #include <cstdint>
@@ -79,10 +78,6 @@ private:
     void drawPresetList(const FaxView& view);
 
     Framebuffer& fb_;
-    // Same face as the ADSB status bar (DejaVu Sans Mono Bold, FreeType),
-    // used for the large fax text; falls back to the 8x16 bitmap font.
-    mutable TtfText big_font_;
-    mutable bool big_font_loaded_ = false;
 
     static constexpr uint16_t kBg = 0x0841;
     static constexpr uint16_t kPanel = 0x10A2;

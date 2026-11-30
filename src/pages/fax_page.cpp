@@ -332,6 +332,18 @@ void FaxPage::update(float delta_time) {
         }
     }
     if (done && !saved_) saveImage();
+    // The chart is on disk, so drop back to WAIT after a few seconds and keep
+    // listening: the next 300 Hz start tone then opens the next chart with no
+    // key press (continuous unattended reception).
+    if (done && saved_) {
+        done_hold_ += delta_time;
+        if (done_hold_ >= 4.0f) {
+            done_hold_ = 0.0f;
+            restartDecode("WAIT FOR NEXT CHART");
+        }
+    } else if (!done) {
+        done_hold_ = 0.0f;
+    }
     // The margin bar is not always in the first lines of a chart, so keep
     // trying every couple of seconds until it is found (or Up/Down / A
     // override it).
