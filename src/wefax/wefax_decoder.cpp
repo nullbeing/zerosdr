@@ -286,7 +286,10 @@ struct Decoder::Impl {
                 stop_tone = toneRatio(centered.data(), centered.size(),
                                       450.0, vrate);
 
-                if (start_tone > 0.30f) {
+                // A real APT tone is a clean sine (ratio ~1.0); noise can
+                // spike above 0.3 for a block but not for ten in a row, so
+                // keep a high threshold as well.
+                if (start_tone > 0.45f) {
                     if (++start_run >= 10 && state == State::Idle) {
                         state = State::StartTone;
                     }
