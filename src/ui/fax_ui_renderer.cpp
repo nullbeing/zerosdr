@@ -327,29 +327,28 @@ void FaxUIRenderer::drawPresetList(const FaxView& view) {
 }
 
 void FaxUIRenderer::renderHelp() {
-    fb_.fillRect(10, 24, 300, 122, kPanel);
-    fb_.drawRect(10, 24, 300, 122, kText);
-    drawText(18, 28, "FAX KEYS", kAccent);
+    fb_.fillRect(6, 16, 308, 140, kPanel);
+    fb_.drawRect(6, 16, 308, 140, kText);
+    drawText(16, 20, "FAX KEYS", kAccent);
+    // Eight pixel font with nine pixel leading: one pixel of air per line,
+    // otherwise the glyphs touch. Twelve lines fit the 128 px panel.
     static const char* const lines[] = {
         "ENTER   START NOW / STOP + SAVE",
-        "R  CLEAR   S  SAVE   ESC  BACK",
+        "R  CLEAR     S  SAVE     ESC  BACK",
         "L       PRESET LIST (ARROWS+ENTER)",
-        "U       ADD TUNED FREQ TO PRESETS",
-        "D       DELETE CUSTOM PRESET (LIST)",
-        "1-0     QUICK PRESET 1..10  P CYCLE",
+        "U  ADD CURRENT FREQ   D  DEL CUSTOM",
+        "1-0 QUICK PRESET      P  CYCLE",
         "LEFT/RIGHT  FINE TUNE -/+ 100 HZ",
-        "+/-  GAIN    G  AGC   SHIFT+Z STRIP",
+        "+/- GAIN    G AGC    SHIFT+Z STRIP",
         "UP/DOWN SHIFT CHART PHASE",
-        "I/M     ROTATE QUARTER TURN",
-        "A       AUTO ALIGN",
-        "H       CLOSE HELP",
-        "TAB     PAGE MENU, FN+P SNAP",
-        "1.9 kHz BELOW THE PUBLISHED FREQ",
+        "A  AUTO ALIGN    I/M  ROTATE 90",
+        "H  CLOSE HELP    TAB  PAGE MENU",
+        "FN+P  SCREENSHOT",
+        "TUNE 1.9 kHz BELOW THE PUBLISHED FREQ",
     };
-    for (int i = 0; i < 14; ++i) {
-        drawSmall(18, 38 + i * 7, lines[i], i < 4 ? kAccent : kText);
+    for (int i = 0; i < 12; ++i) {
+        drawSmall(16, 40 + i * 9, lines[i], i < 5 ? kText : kDim);
     }
-    drawSmall(18, 136, "1.9 kHz BELOW THE PUBLISHED FREQ", kDim);
 }
 
 void FaxUIRenderer::renderDialog(const char* title, const char* message,
