@@ -92,8 +92,10 @@ struct Decoder::Impl {
     float stop_tone = 0.0f;
     float subcarrier = 0.0f;
 
-    std::vector<float> block;  // tone detection window (10 ms)
+    std::vector<float> block;   // IQ window for the 1900 Hz meter (10 ms)
     size_t block_fill = 0;
+    std::vector<float> vblock;  // video window for the APT tones (10 ms)
+    size_t vfill = 0;
 
     uint64_t samples_in = 0;
     uint64_t samples_dev = 0;
@@ -137,6 +139,9 @@ struct Decoder::Impl {
         }
         block.assign(static_cast<size_t>(std::lround(rate * 0.01)), 0.0f);
         block_fill = 0;
+        const double vrate = rate / static_cast<double>(decim);
+        vblock.assign(static_cast<size_t>(std::lround(vrate * 0.01)), 0.0f);
+        vfill = 0;
         start_run = 0;
         silence_run = 0;
         stop_run = 0;
@@ -144,48 +149,13 @@ struct Decoder::Impl {
     }
 
     void pushSample(float in_i, float in_q) {
-        // Tone detection uses the real (USB) component, even for IQ input.
+        // The 1900 Hz subcarrier meter is the only tone that lives in the IQ
+        // itself; the APT tones are measured on the video below.
         block[block_fill++] = in_i;
         if (block_fill == block.size()) {
-            start_tone = toneRatio(block.data(), block.size(), 300.0,
-                                   input_rate);
-            stop_tone = toneRatio(block.data(), block.size(), 450.0,
-                                  input_rate);
             subcarrier = toneRatio(block.data(), block.size(),
                                    cfg.subcarrier_hz, input_rate);
             block_fill = 0;
-
-            if (start_tone > 0.30f) {
-                if (++start_run >= 10 && state == State::Idle) {
-                    state = State::StartTone;
-                }
-                silence_run = 0;
-            } else {
-                start_run = 0;
-                if (state == State::StartTone) {
-                    if (++silence_run >= 3) {
-                        state = State::Phasing;
-                        tone_end_sample = samples_dev;
-                        phasing_locked = false;
-                        edge_armed = true;
-                        phasing_white = 0;
-                        phasing_samples = 0;
-                    }
-                }
-            }
-
-            if ((state == State::Image || state == State::Phasing) &&
-                stop_tone > 0.30f) {
-                if (++stop_run >= 20) finish();
-            } else {
-                stop_run = 0;
-            }
-
-            if (state == State::Phasing && !phasing_locked &&
-                samples_dev - tone_end_sample >
-                    static_cast<uint64_t>(input_rate / 4 * 3 / 4)) {
-                startImage(samples_dev);
-            }
         }
 
         nco_cos = static_cast<float>(std::cos(nco_phase));
@@ -294,6 +264,66 @@ struct Decoder::Impl {
     void processVideoSample(float v) {
         video = v;
         video_smooth += 0.55f * (v - video_smooth);
+
+        // APT start (300 Hz) and stop (450 Hz) tones live in the demodulated
+        // video. Measuring them on the IQ's real part looked for 300 Hz in a
+        // band where the tone sits at 1900 +- 300 Hz, so auto-start could
+        // never fire on IQ input.
+        if (!vblock.empty()) {
+            vblock[vfill++] = video_smooth;
+            if (vfill == vblock.size()) {
+                vfill = 0;
+                const double vrate = input_rate / static_cast<double>(decim);
+                double mean = 0.0;
+                for (float s : vblock) mean += s;
+                mean /= static_cast<double>(vblock.size());
+                std::vector<float> centered(vblock.size());
+                for (size_t i = 0; i < vblock.size(); ++i) {
+                    centered[i] = vblock[i] - static_cast<float>(mean);
+                }
+                start_tone = toneRatio(centered.data(), centered.size(),
+                                       300.0, vrate);
+                stop_tone = toneRatio(centered.data(), centered.size(),
+                                      450.0, vrate);
+
+                if (start_tone > 0.30f) {
+                    if (++start_run >= 10 && state == State::Idle) {
+                        state = State::StartTone;
+                    }
+                    silence_run = 0;
+                } else {
+                    start_run = 0;
+                    if (state == State::StartTone) {
+                        if (++silence_run >= 3) {
+                            state = State::Phasing;
+                            tone_end_sample = samples_dev;
+                            phasing_locked = false;
+                            edge_armed = true;
+                            phasing_white = 0;
+                            phasing_samples = 0;
+                        }
+                    }
+                }
+
+                // A stricter threshold than the start tone: a chart can hold
+                // a tonal 450 Hz pattern for a while, a real stop tone is a
+                // clean sine.
+                if ((state == State::Image || state == State::Phasing) &&
+                    stop_tone > 0.45f) {
+                    if (++stop_run >= 20) finish();
+                } else {
+                    stop_run = 0;
+                }
+
+                // No phasing lock within nine lines: start anyway so a
+                // marginal start tone cannot block the chart forever.
+                if (state == State::Phasing && !phasing_locked &&
+                    samples_dev - tone_end_sample > line_samples * 9) {
+                    startImage(samples_dev);
+                }
+            }
+        }
+
         const float level = video_smooth;
 
         // Edge detector for the phasing pulse (white at the line start).
@@ -378,7 +408,10 @@ bool Decoder::init(const Config& config) {
     // place while the 288 kHz IQ stream kept arriving, and every line came
     // out as noise.
     impl_->input_rate = 0.0;
-    impl_->block.assign(480, 0.0f);  // 10 ms at 48 kHz
+    impl_->block.assign(480, 0.0f);   // 10 ms at 48 kHz
+    impl_->vblock.assign(120, 0.0f);  // 10 ms of 12 kHz video
+    impl_->vfill = 0;
+    impl_->start_tone = impl_->stop_tone = impl_->subcarrier = 0.0f;
     impl_->image.assign(static_cast<size_t>(impl_->cfg.width) *
                             impl_->cfg.max_lines,
                         0);
