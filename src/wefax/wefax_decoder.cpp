@@ -290,7 +290,11 @@ struct Decoder::Impl {
                 // spike above 0.3 for a block but not for ten in a row, so
                 // keep a high threshold as well.
                 if (start_tone > 0.45f) {
-                    if (++start_run >= 10 && state == State::Idle) {
+                    // Start from WAIT and also from DONE: the finished chart
+                    // is already saved, so unattended reception can roll on
+                    // to the next scheduled chart.
+                    if (++start_run >= 10 &&
+                        (state == State::Idle || state == State::Done)) {
                         state = State::StartTone;
                     }
                     silence_run = 0;

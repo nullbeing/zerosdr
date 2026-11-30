@@ -302,7 +302,17 @@ void FaxPage::update(float delta_time) {
     bool done = false;
     {
         std::lock_guard<std::mutex> lock(decoder_mutex_);
-        done = decoder_.state() == wefax::State::Done;
+        const wefax::State st = decoder_.state();
+        done = st == wefax::State::Done;
+        // The station started the next chart: the previous one was saved when
+        // it finished, so reset the per-chart state here.
+        if (st == wefax::State::StartTone &&
+            (saved_ || auto_phase_done_ || phase_ != 0)) {
+            saved_ = false;
+            phase_ = 0;
+            auto_phase_done_ = false;
+            status_message_ = "AUTO START";
+        }
     }
     if (done && !saved_) saveImage();
     // The margin bar is not always in the first lines of a chart, so keep
