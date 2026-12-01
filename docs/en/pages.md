@@ -450,7 +450,7 @@ subcarrier out of the 288 kHz IQ, discriminates it to 12 kHz video and samples
 
 ![Weather fax receiving a 48 h forecast chart](../../images/fax-receiving.png)
 
-![Decoded 48 h surface forecast chart](../../images/wefax-decoded.png)
+![FSA5072 XSQ 72 h surface forecast chart saved by the page](../../images/wefax-decoded.png)
 
 ## DAB and DAB+ digital radio
 

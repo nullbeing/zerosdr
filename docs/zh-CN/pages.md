@@ -269,7 +269,7 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
 
 ![正在接收的气象传真](../../images/fax-receiving.png)
 
-![解码出的 48 小时地面预报图](../../images/wefax-decoded.png)
+![页面存下的 FSA5072 XSQ 72 小时地面预报图](../../images/wefax-decoded.png)
 
 ## 扫描仪页面
 
