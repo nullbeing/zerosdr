@@ -269,7 +269,9 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
 
 ![正在接收的气象传真](../../images/fax-receiving.png)
 
-![页面存下的 FWEA024 XSQ 24 小时海浪预报图](../../images/wefax-decoded.png)
+[![页面存下的 FWEA024 XSQ 24 小时海浪预报图](../../images/wefax-decoded-thumb.png)](../../images/wefax-decoded.png)
+
+*点击缩略图查看原图。*
 
 ## 扫描仪页面
 
