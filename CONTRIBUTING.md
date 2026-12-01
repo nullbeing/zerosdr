@@ -35,7 +35,7 @@ Before reporting, check if your issue is related to:
 ### Prerequisites
 
 ```bash
-sudo apt-get install -y build-essential cmake librtlsdr-dev git
+sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev libfftw3-dev libfaad-dev libmpg123-dev git
 ```
 
 ### Building

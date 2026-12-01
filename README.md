@@ -9,8 +9,8 @@
 ZeroSDR is an open source SDR receiver for Linux-based small-screen embedded
 systems. It renders the spectrum and waterfall straight into the framebuffer,
 demodulates FM / NFM / AM / USB / LSB audio through ALSA, and adds ADSB
-aircraft, AIS vessels, ACARS messages and APRS stations plus an RFI survey
-page.
+aircraft, AIS vessels, ACARS messages, APRS stations, DAB/DAB+ radio and an
+RFI survey page.
 
 ![ZeroSDR pages](images/showcase.png)
 
@@ -26,6 +26,8 @@ dossier, ACARS messages, APRS detail / console / weather and the RFI survey.*
 - Real-time spectrum and waterfall on a 320x170 framebuffer
 - FM / NFM / AM / USB / LSB demodulation with squelch, audio AGC and
   FM de-emphasis (50/75 µs)
+- DAB and DAB+ digital radio with an international channel scan, saved station
+  list and stereo audio
 - Hardware AGC / manual gain, display zoom, FFT size and sample-rate presets
 - On-screen key reference and settings (`H`); `Tab` page menu with a RADAR
   shortcut
@@ -121,7 +123,7 @@ It needs two M2 x 6 mm screws (not included) and is released under
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev curl
+sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev libfftw3-dev libfaad-dev libmpg123-dev curl
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
@@ -195,7 +197,7 @@ On the first start ZeroSDR shows a short guide (reopen it from
 
 - `H` opens the key list and settings
 - `Tab` opens the page menu (SDR, Spectrum, RFI, ADSB, ACARS, plus
-  RADAR, AIS, APRS and Scanner on the second row)
+  RADAR, AIS, APRS, Scanner and DAB+ on the second row)
 - `Enter` cycles the ADSB views (radar → detail → list)
 - `M` toggles the SDR / radar colour theme
 - Observer position: entered by hand, or read from a GPS when one is present
@@ -209,8 +211,8 @@ On the first start ZeroSDR shows a short guide (reopen it from
 ### Press `H` first
 
 `Tab` opens a translucent page menu: `←`/`→` (or `Tab`) select a page,
-`↑`/`↓` move between the page row and the second row (RADAR, AIS, APRS
-and Scanner), `Enter` opens it, `Esc` closes the menu. The RADAR tile jumps straight
+`↑`/`↓` move between the page row and the second row (RADAR, AIS, APRS,
+Scanner and DAB+), `Enter` opens it, `Esc` closes the menu. The RADAR tile jumps straight
 into the ADSB radar view.
 
 The SDR page has a built-in reference:
@@ -750,6 +752,31 @@ Notes:
 - The page stops the SDR capture when you leave it, releasing the dongle for
   the SDR and ADSB pages.
 
+## DAB and DAB+ digital radio
+
+Connect an RTL-SDR and a VHF Band III antenna. Open **DAB+** from the second
+row of the `Tab` page menu.
+
+| Key | Action |
+| --- | --- |
+| `S` | Scan for terrestrial DAB and DAB+ stations |
+| `M` | Enter a single centre frequency in MHz, such as `225.648`, then press `Enter` to scan it |
+| `↑` / `↓` | Select a station |
+| `Enter` | Play the selected station |
+| `Space` / `Esc` | Stop playback or cancel the scan |
+
+On a Cardputer Zero, `SYM`+`M` opens the frequency entry.
+
+The scan covers Band III blocks 5A–13F, including the N offsets, and the
+alternative Chinese and Korean frequency rasters. Reception depends on local
+transmissions, antenna and signal conditions. ZeroSDR decodes terrestrial
+Mode I DAB and DAB+ audio and saves the list in `~/.config/zerosdr/config.json`.
+A complete band scan can take several minutes. A single-frequency scan updates
+the entries on that frequency. Install `fonts-noto-cjk` for East Asian labels.
+
+The [bundled welle.io backend](vendor/welle/README.md) decodes the broadcast
+and ZeroSDR plays it through ALSA. Reception works offline.
+
 ## Scanner page
 
 `Tab` → **Scanner** (second row, after RADAR, AIS and APRS). An amber,
@@ -955,6 +982,9 @@ Run manually to isolate APPLaunch:
 ```
 
 ## Cross-compilation
+
+Install the build libraries listed above in the target sysroot, including
+FFTW, FAAD and mpg123 for DAB/DAB+.
 
 ```bash
 sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libfreetype-dev

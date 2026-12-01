@@ -30,3 +30,18 @@ License: GPL-2
  it is not linked into ZeroSDR.
  .
  On Debian systems the complete text is in /usr/share/common-licenses/GPL-2.
+
+Files: vendor/welle/*
+Copyright: welle.io, SDR-J and DABlin contributors (see vendor/welle/AUTHORS and source headers)
+License: GPL-2+
+ See /usr/share/common-licenses/GPL-2.
+
+Files: vendor/welle/src/libs/fec/*
+Copyright: Phil Karn and contributors (see source headers)
+License: LGPL-2.1+
+ See /usr/share/common-licenses/LGPL-2.1.
+
+Files: vendor/welle/src/backend/dab_decoder.* vendor/welle/src/backend/dabplus_decoder.*
+Copyright: DABlin contributors (see source headers)
+License: GPL-3.0-or-later
+ See /usr/share/common-licenses/GPL-3.

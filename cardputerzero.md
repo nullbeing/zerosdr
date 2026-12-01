@@ -114,7 +114,8 @@ sudo apt-get install -y \
     build-essential \
     cmake \
     librtlsdr-dev \
-    libasound2-dev
+    libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev \
+    libfftw3-dev libfaad-dev libmpg123-dev
 ```
 
 如果在 Pi 5 上交叉编译，则安装交叉工具链：

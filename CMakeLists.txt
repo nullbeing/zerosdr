@@ -29,6 +29,7 @@ endif()
 # Find required libraries
 find_package(Threads REQUIRED)
 find_package(ALSA REQUIRED)
+add_subdirectory(vendor/welle)
 
 # PulseAudio client library: used to read and write the default sink volume,
 # which is the system volume on the Cardputer Zero (PipeWire's pulse server).
@@ -96,6 +97,11 @@ set(SOURCES
     src/pages/acars_page.cpp
     src/pages/fax_page.cpp
     src/pages/scanner_page.cpp
+    src/pages/dab_page.cpp
+
+    # Digital radio
+    src/dab/dab_channels.cpp
+    src/dab/dab_receiver.cpp
 
     # Scanner
     src/scanner/scanner_dsp.cpp
@@ -305,6 +311,15 @@ target_include_directories(scanner_dsp_test PRIVATE
 )
 target_link_libraries(scanner_dsp_test PRIVATE ${M_LIB})
 
+# Viterbi NEON vs portable equivalence test (development helper).
+add_executable(viterbi_neon_test
+    tests/viterbi_neon_test.cpp
+)
+target_include_directories(viterbi_neon_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(viterbi_neon_test PRIVATE welle_dab)
+
 # Link libraries
 target_link_libraries(zerosdr PRIVATE
     ${RTL_SDR_LIB}
@@ -313,6 +328,7 @@ target_link_libraries(zerosdr PRIVATE
     ALSA::ALSA
     ${PULSE_LIB}
     Freetype::Freetype
+    welle_dab
 )
 
 # Install
@@ -333,6 +349,8 @@ install(FILES vendor/acarsdec/LICENSE.md DESTINATION share/doc/zerosdr
         RENAME acarsdec-LICENSE.md)
 install(FILES vendor/acarsdec/VERSION DESTINATION share/doc/zerosdr
         RENAME acarsdec-VERSION.txt)
+install(FILES vendor/welle/README.md vendor/welle/AUTHORS vendor/welle/COPYING
+              vendor/welle/src/libs/fec/LICENSE DESTINATION share/doc/zerosdr/welle)
 
 # 2) CLI install. The system-wide /usr/share/applications entry is NOT
 #    installed: the AppStore only allows usr/share/APPLaunch/**,
@@ -347,7 +365,7 @@ set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_CONTACT "Weiming Feng <bestedwin@gmail.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Lightweight SDR interface for Raspberry Pi")
 set(CPACK_PACKAGE_DESCRIPTION "A graphical SDR application optimized for small SPI displays on Raspberry Pi with audio demodulation")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "librtlsdr0, libasound2, libpulse0, libfreetype6, libc6")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "librtlsdr0, libasound2 | libasound2t64, libasound2-plugins, libpulse0, libfreetype6, libfftw3-single3, libfaad2, libmpg123-0 | libmpg123-0t64, libc6")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
 set(CPACK_DEBIAN_PACKAGE_SECTION "hamradio")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")

@@ -17,6 +17,7 @@
 //              user_presets [{name, start_hz, stop_hz, mode, raster_hz}]
 //   adsb     - observer_latitude, observer_longitude, manual_override
 //   ais      - udp_export, udp_host, udp_port (NMEA 0183 feed)
+//   dab      - stations found by the DAB/DAB+ receiver
 //   imu      - enabled, heading_up, offset_deg, invert (radar compass)
 //   map      - enabled, provider, url_template, proxy, dim, cache_hours
 //

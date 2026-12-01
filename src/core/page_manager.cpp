@@ -481,12 +481,14 @@ void PageManager::openPageMenu() {
     int aprs_index = -1;
     int fax_index = -1;
     int scanner_index = -1;
+    int dab_index = -1;
     for (int i = 0; i < (int)pages_.size(); ++i) {
         if (std::strcmp(pages_[i]->getName(), "ADSB") == 0) adsb_index = i;
         if (std::strcmp(pages_[i]->getName(), "AIS") == 0) ais_index = i;
         if (std::strcmp(pages_[i]->getName(), "APRS") == 0) aprs_index = i;
         if (std::strcmp(pages_[i]->getName(), "FAX") == 0) fax_index = i;
         if (std::strcmp(pages_[i]->getName(), "Scanner") == 0) scanner_index = i;
+        if (std::strcmp(pages_[i]->getName(), "DAB+") == 0) dab_index = i;
     }
 
     // First row: SDR, Spectrum, RFI, ADSB, ACARS. AIS, APRS, FAX and the
@@ -494,7 +496,7 @@ void PageManager::openPageMenu() {
     // row keeps five tiles.
     for (int i = 0; i < (int)pages_.size(); ++i) {
         if ((i == ais_index || i == aprs_index || i == fax_index ||
-             i == scanner_index) && adsb_index >= 0) {
+             i == scanner_index || i == dab_index) && adsb_index >= 0) {
             continue;
         }
         page_menu_entries_.push_back({i, false, 0});
@@ -513,6 +515,9 @@ void PageManager::openPageMenu() {
     }
     if (scanner_index >= 0) {
         page_menu_entries_.push_back({scanner_index, false, 1});
+    }
+    if (dab_index >= 0) {
+        page_menu_entries_.push_back({dab_index, false, 1});
     }
 
     page_menu_selection_ = 0;
@@ -687,6 +692,12 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
             fb_.drawPixel(x + 17, cy, color);
             if (i == 1) fb_.fillRect(x + 9, cy, 8, 1, color);
         }
+    } else if (std::strcmp(name, "DAB+") == 0) {
+        fb_.drawLine(x + 3, y + 6, x + 13, y + 1, color);
+        fb_.drawRect(x + 1, y + 6, 16, 10, color);
+        drawCircleOutline(x + 12, y + 11, 2, color);
+        fb_.drawLine(x + 4, y + 10, x + 7, y + 10, color);
+        fb_.drawLine(x + 4, y + 12, x + 7, y + 12, color);
     } else if (std::strcmp(name, "ACARS") == 0) {
         // Radio mast with two side waves.
         fb_.drawLine(x + 9, y + 16, x + 9, y + 7, color);
