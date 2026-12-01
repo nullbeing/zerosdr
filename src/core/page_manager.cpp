@@ -258,6 +258,7 @@ int PageManager::run() {
         // loop so repeated blends never pile up.
         if (page_menu_open_) {
             restoreSnapshot(page_menu_snapshot_);
+            updateMenuScroll(delta_time);
             drawPageMenu();
             fb_.update();
         }
@@ -476,48 +477,44 @@ void PageManager::openPageMenu() {
 
     page_menu_entries_.clear();
 
-    int adsb_index = -1;
-    int ais_index = -1;
-    int aprs_index = -1;
-    int fax_index = -1;
-    int scanner_index = -1;
-    int dab_index = -1;
-    for (int i = 0; i < (int)pages_.size(); ++i) {
-        if (std::strcmp(pages_[i]->getName(), "ADSB") == 0) adsb_index = i;
-        if (std::strcmp(pages_[i]->getName(), "AIS") == 0) ais_index = i;
-        if (std::strcmp(pages_[i]->getName(), "APRS") == 0) aprs_index = i;
-        if (std::strcmp(pages_[i]->getName(), "FAX") == 0) fax_index = i;
-        if (std::strcmp(pages_[i]->getName(), "Scanner") == 0) scanner_index = i;
-        if (std::strcmp(pages_[i]->getName(), "DAB+") == 0) dab_index = i;
-    }
+    const auto index_of = [&](const char* name) {
+        for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
+            if (std::strcmp(pages_[(size_t)i]->getName(), name) == 0) return i;
+        }
+        return -1;
+    };
 
-    // First row: SDR, Spectrum, RFI, ADSB, ACARS. AIS, APRS, FAX and the
-    // Scanner move to the second row, after the RADAR shortcut, so the first
-    // row keeps five tiles.
-    for (int i = 0; i < (int)pages_.size(); ++i) {
-        if ((i == ais_index || i == aprs_index || i == fax_index ||
-             i == scanner_index || i == dab_index) && adsb_index >= 0) {
+    const int adsb_index = index_of("ADSB");
+    const int ais_index = index_of("AIS");
+    const int aprs_index = index_of("APRS");
+    const int fax_index = index_of("FAX");
+    const int scanner_index = index_of("Scanner");
+    const int dab_index = index_of("DAB+");
+
+    std::vector<bool> placed(pages_.size(), false);
+    const auto add = [&](int page_index, bool shortcut, int row) {
+        if (page_index < 0) return;
+        page_menu_entries_.push_back({page_index, shortcut, row});
+        if (!shortcut) placed[(size_t)page_index] = true;
+    };
+
+    // First row: the pages that are not trackers. Second row: the radar
+    // shortcut followed by the tracker/capture pages, as before. The third
+    // row holds whatever is left (DAB+ today, future pages tomorrow).
+    for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
+        if (i == ais_index || i == aprs_index || i == fax_index ||
+            i == scanner_index || i == dab_index) {
             continue;
         }
-        page_menu_entries_.push_back({i, false, 0});
+        add(i, false, 0);
     }
-    if (adsb_index >= 0) {
-        page_menu_entries_.push_back({adsb_index, true, 1});
-        if (ais_index >= 0) {
-            page_menu_entries_.push_back({ais_index, false, 1});
-        }
-        if (aprs_index >= 0) {
-            page_menu_entries_.push_back({aprs_index, false, 1});
-        }
-        if (fax_index >= 0) {
-            page_menu_entries_.push_back({fax_index, false, 1});
-        }
-    }
-    if (scanner_index >= 0) {
-        page_menu_entries_.push_back({scanner_index, false, 1});
-    }
-    if (dab_index >= 0) {
-        page_menu_entries_.push_back({dab_index, false, 1});
+    if (adsb_index >= 0) add(adsb_index, true, 1);
+    add(ais_index, false, 1);
+    add(aprs_index, false, 1);
+    add(fax_index, false, 1);
+    add(scanner_index, false, 1);
+    for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
+        if (!placed[(size_t)i]) add(i, false, 2);
     }
 
     page_menu_selection_ = 0;
@@ -528,10 +525,28 @@ void PageManager::openPageMenu() {
             break;
         }
     }
+    menu_scroll_ = 0;
+    ensureMenuRowVisible();
+    menu_scroll_anim_ = static_cast<float>(menu_scroll_);
 
     page_menu_snapshot_.resize(fb_.pixelCount());
     std::memcpy(page_menu_snapshot_.data(), fb_.pixels(),
                 page_menu_snapshot_.size() * sizeof(uint16_t));
+
+    // Dim the frozen frame once and keep it: the scrolling tiles are clipped
+    // by copying this frame back outside the panel, so it must not be dimmed
+    // again on every frame.
+    for (int y = 0; y < fb_.getHeight(); ++y) {
+        for (int x = 0; x < fb_.getWidth(); ++x) {
+            fb_.blendPixel(x, y, COLOR_BLACK, 0.45f);
+        }
+    }
+    page_menu_dimmed_ = page_menu_snapshot_;
+    std::memcpy(page_menu_dimmed_.data(), fb_.pixels(),
+                page_menu_dimmed_.size() * sizeof(uint16_t));
+    std::memcpy(fb_.pixels(), page_menu_snapshot_.data(),
+                page_menu_snapshot_.size() * sizeof(uint16_t));
+
     page_menu_open_ = true;
     std::cout << "PageManager: Page menu open" << std::endl;
 }
@@ -594,8 +609,13 @@ void PageManager::handlePageMenuInput(AppKeyCode key) {
 
         case APPKEY_DOWN:
         case APPKEY_UP: {
+            int rows = 1;
+            for (const auto& entry : page_menu_entries_) {
+                rows = std::max(rows, entry.row + 1);
+            }
             const int row = page_menu_entries_[page_menu_selection_].row;
-            const int target_row = (row == 0) ? 1 : 0;
+            const int step = (key == APPKEY_DOWN) ? 1 : -1;
+            const int target_row = (row + step + rows) % rows;
             const auto target = row_entries(target_row);
             if (!target.empty()) {
                 size_t pos = position_in_row(page_menu_selection_);
@@ -631,6 +651,7 @@ void PageManager::handlePageMenuInput(AppKeyCode key) {
         default:
             break;
     }
+    ensureMenuRowVisible();
 }
 
 void PageManager::drawPageIcon(int page_index, int x, int y,
@@ -698,6 +719,19 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
         drawCircleOutline(x + 12, y + 11, 2, color);
         fb_.drawLine(x + 4, y + 10, x + 7, y + 10, color);
         fb_.drawLine(x + 4, y + 12, x + 7, y + 12, color);
+    } else if (std::strcmp(name, "FAX") == 0) {
+        // Sheet of paper with a wavy trace: a chart coming off the fax.
+        fb_.drawRect(x + 2, y + 1, 14, 16, color);
+        fb_.drawLine(x + 4, y + 4, x + 14, y + 4, color);
+        fb_.drawLine(x + 4, y + 6, x + 11, y + 6, color);
+        static const int wave[][2] = {
+            {4, 13}, {6, 10}, {8, 15}, {10, 10}, {12, 14}, {14, 11},
+        };
+        constexpr int wave_count = (int)(sizeof(wave) / sizeof(wave[0]));
+        for (int i = 0; i + 1 < wave_count; ++i) {
+            fb_.drawLine(x + wave[i][0], y + wave[i][1],
+                         x + wave[i + 1][0], y + wave[i + 1][1], color);
+        }
     } else if (std::strcmp(name, "ACARS") == 0) {
         // Radio mast with two side waves.
         fb_.drawLine(x + 9, y + 16, x + 9, y + 7, color);
@@ -732,33 +766,23 @@ void PageManager::drawPageMenu() {
     const int h = fb_.getHeight();
     if (w <= 0 || h <= 0 || pages_.empty()) return;
 
-    // Dim the frozen page, then lay the translucent panel on top.
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            fb_.blendPixel(x, y, COLOR_BLACK, 0.45f);
-        }
+    // The frozen page, dimmed once when the menu opened. Copying it back each
+    // frame is what keeps the sliding tiles clipped to the panel.
+    if (page_menu_dimmed_.size() == fb_.pixelCount()) {
+        std::memcpy(fb_.pixels(), page_menu_dimmed_.data(),
+                    page_menu_dimmed_.size() * sizeof(uint16_t));
     }
 
-    int row0_count = 0;
-    int row1_count = 0;
-    for (const auto& entry : page_menu_entries_) {
-        if (entry.row == 0) ++row0_count;
-        else ++row1_count;
-    }
-
-    const int tile_h = 46;
-    const int gap = 5;
-    const int columns = std::max(row0_count, row1_count);
-    int tile_w = 70;
-    if (columns > 4) {
-        // Five columns: 46 px tiles plus four 5 px gaps and 18 px padding
-        // still fit inside 320 px (56 px each).
-        tile_w = std::max(46, (w - 18 - (columns - 1) * gap) / columns);
-    }
-    const int panel_w = columns * tile_w + (columns - 1) * gap + 18;
-    const int panel_h = (row1_count > 0) ? 124 : 74;
+    constexpr int kColumns = 5;
+    constexpr int kTileH = 46;
+    constexpr int kGap = 5;
+    constexpr int kVisibleRows = 2;
+    const int tile_w = 56;
+    const int panel_w = kColumns * tile_w + (kColumns - 1) * kGap + 18;
+    const int panel_h = kVisibleRows * kTileH + (kVisibleRows - 1) * kGap + 12;
     const int px = (w - panel_w) / 2;
-    const int py = (h - panel_h) / 2;
+    const int py = (h - panel_h) / 2 - 4;
+
     drawRoundedPanel(px, py, panel_w, panel_h, 10, COLOR_DIALOG_BG, 0.86f);
 
     const auto draw_tile = [&](size_t index, int x, int y) {
@@ -768,13 +792,11 @@ void PageManager::drawPageMenu() {
                              entry.page_index == (int)current_page_index_;
 
         if (selected) {
-            drawRoundedPanel(x, y, tile_w, tile_h, 7,
-                             COLOR_SELECTED, 0.95f);
+            drawRoundedPanel(x, y, tile_w, kTileH, 7, COLOR_SELECTED, 0.95f);
             fb_.fillRect(x + 6, y, tile_w - 12, 1, COLOR_SPECTRUM);
         }
 
-        const uint16_t icon_color =
-            selected ? COLOR_SPECTRUM : COLOR_TEXT_DIM;
+        const uint16_t icon_color = selected ? COLOR_SPECTRUM : COLOR_TEXT_DIM;
         if (entry.radar_shortcut) {
             drawRadarIcon(x + tile_w / 2, y + 14, icon_color);
         } else {
@@ -790,36 +812,87 @@ void PageManager::drawPageMenu() {
                     selected ? COLOR_WHITE : COLOR_TEXT_DIM);
 
         if (current) {
-            fb_.fillRect(x + tile_w / 2 - 1, y + tile_h - 5, 2, 2,
+            fb_.fillRect(x + tile_w / 2 - 1, y + kTileH - 5, 2, 2,
                          selected ? COLOR_SPECTRUM : COLOR_TEXT_BRIGHT);
         }
     };
 
-    // First row.
-    int x = px + 9;
-    const int row0_y = py + 6;
-    for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
-        if (page_menu_entries_[i].row != 0) continue;
-        draw_tile(i, x, row0_y);
-        x += tile_w + gap;
+    // Column of each entry inside its row.
+    std::vector<int> column(page_menu_entries_.size(), 0);
+    {
+        int seen[8] = {0};
+        for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
+            const int row = std::min(7, std::max(0, page_menu_entries_[i].row));
+            column[i] = seen[row]++;
+        }
     }
 
-    // Second row, centered.
-    if (row1_count > 0) {
-        const int row1_w = row1_count * tile_w + (row1_count - 1) * gap;
-        int rx = (w - row1_w) / 2;
-        const int row1_y = row0_y + tile_h + 6;
-        for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
-            if (page_menu_entries_[i].row != 1) continue;
-            draw_tile(i, rx, row1_y);
-            rx += tile_w + gap;
-        }
+    // Centre each row independently, like the two-row menu did.
+    int row_x0[8] = {0};
+    int row_count[8] = {0};
+    for (const auto& entry : page_menu_entries_) {
+        const int row = std::min(7, std::max(0, entry.row));
+        ++row_count[row];
+    }
+    for (int r = 0; r < 8; ++r) {
+        if (row_count[r] == 0) continue;
+        const int row_w = row_count[r] * tile_w + (row_count[r] - 1) * kGap;
+        row_x0[r] = (w - row_w) / 2;
+    }
+
+    const int row_pitch = kTileH + kGap;
+    const int viewport_top = py + 6;
+    for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
+        const int row = page_menu_entries_[i].row;
+        if (row < menu_scroll_ - 1 || row > menu_scroll_ + kVisibleRows) continue;
+        const int x = row_x0[std::min(7, row)] + column[i] * (tile_w + kGap);
+        const float offset =
+            (static_cast<float>(row) - menu_scroll_anim_) * row_pitch;
+        const int y = viewport_top + static_cast<int>(std::lround(offset));
+        if (y + kTileH <= py || y >= py + panel_h) continue;
+        draw_tile(i, x, y);
+    }
+
+    // Erase whatever slid outside the panel, then draw the key hint under it.
+    if (page_menu_dimmed_.size() == fb_.pixelCount()) {
+        const auto restore_band = [&](int y0, int y1) {
+            y0 = std::max(0, y0);
+            y1 = std::min(h, y1);
+            if (y1 <= y0) return;
+            std::memcpy(fb_.pixels() + (size_t)y0 * w,
+                        page_menu_dimmed_.data() + (size_t)y0 * w,
+                        (size_t)(y1 - y0) * w * sizeof(uint16_t));
+        };
+        restore_band(0, py);
+        restore_band(py + panel_h, h);
     }
 
     const char* hint = "<> SELECT  UP/DOWN ROW  ENTER  ESC";
     const int hint_w = (int)std::strlen(hint) * FONT_6X8_WIDTH;
-    drawText6x8((w - hint_w) / 2, py + panel_h - 14, hint,
-                COLOR_TEXT_DIM);
+    int hint_y = py + panel_h + 6;
+    if (hint_y + FONT_6X8_HEIGHT > h) hint_y = py - 12;
+    drawText6x8((w - hint_w) / 2, hint_y, hint, COLOR_TEXT_BRIGHT);
+}
+
+void PageManager::updateMenuScroll(float delta_time) {
+    const float target = static_cast<float>(menu_scroll_);
+    const float speed = 7.0f;  // rows per second
+    if (menu_scroll_anim_ < target) {
+        menu_scroll_anim_ = std::min(target, menu_scroll_anim_ + delta_time * speed);
+    } else if (menu_scroll_anim_ > target) {
+        menu_scroll_anim_ = std::max(target, menu_scroll_anim_ - delta_time * speed);
+    }
+}
+
+void PageManager::ensureMenuRowVisible() {
+    if (page_menu_entries_.empty()) return;
+    const int row = page_menu_entries_[page_menu_selection_].row;
+    int rows = 1;
+    for (const auto& entry : page_menu_entries_) rows = std::max(rows, entry.row + 1);
+    const int max_scroll = std::max(0, rows - 2);
+    if (row < menu_scroll_) menu_scroll_ = row;
+    if (row > menu_scroll_ + 1) menu_scroll_ = row - 1;
+    menu_scroll_ = std::clamp(menu_scroll_, 0, max_scroll);
 }
 
 float PageManager::calculateDeltaTime() {

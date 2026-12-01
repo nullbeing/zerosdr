@@ -103,7 +103,12 @@ private:
     bool page_menu_open_ = false;
     std::vector<PageMenuEntry> page_menu_entries_;
     size_t page_menu_selection_ = 0;
+    // The menu holds three rows but shows two; the view scrolls with a short
+    // push animation when the selection moves off screen.
+    int menu_scroll_ = 0;
+    float menu_scroll_anim_ = 0.0f;
     std::vector<uint16_t> page_menu_snapshot_;
+    std::vector<uint16_t> page_menu_dimmed_;  // snapshot + 45 % black
 
     // fn+D / fn+S: give the launcher's own binding a moment to take effect;
     // if the sink volume did not move, apply the step ourselves.
@@ -146,6 +151,8 @@ private:
     void closePageMenu(bool restore);
     void handlePageMenuInput(AppKeyCode key);
     void drawPageMenu();
+    void updateMenuScroll(float delta_time);
+    void ensureMenuRowVisible();
     void drawPageIcon(int page_index, int x, int y, uint16_t color);
     void drawRadarIcon(int cx, int cy, uint16_t color);
     void restoreSnapshot(const std::vector<uint16_t>& snapshot);
