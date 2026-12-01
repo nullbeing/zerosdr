@@ -267,6 +267,8 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
   `~/.local/share/zerosdr/fax/`，4 秒后自动回到 WAIT，可无人值守连续收；
 - 图已经在发送中（没有起始音）时按 `Enter` 手动加入，再按 `A` 或 `↑`/`↓` 对齐。
 
+![正在接收的气象传真](../../images/fax-receiving.png)
+
 ![解码出的 48 小时地面预报图](../../images/wefax-decoded.png)
 
 ## 扫描仪页面

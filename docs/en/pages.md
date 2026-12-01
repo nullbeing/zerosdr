@@ -448,6 +448,8 @@ subcarrier out of the 288 kHz IQ, discriminates it to 12 kHz video and samples
 - Charts that are already on the air have no start tone: press `ENTER` to join,
   then `A` (or `↑`/`↓`) to align the rows.
 
+![Weather fax receiving a 48 h forecast chart](../../images/fax-receiving.png)
+
 ![Decoded 48 h surface forecast chart](../../images/wefax-decoded.png)
 
 ## DAB and DAB+ digital radio
