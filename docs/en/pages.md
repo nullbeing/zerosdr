@@ -443,7 +443,7 @@ subcarrier out of the 288 kHz IQ, discriminates it to 12 kHz video and samples
   signal is worth waiting for before the chart starts.
 - **Automatic start** on the APT 300 Hz tone, phasing lock, then the image;
   a 450 Hz stop tone or 2400 lines ends the chart. Charts are saved to
-  `~/.local/share/zerosdr/fax/fax_YYYYMMDD_HHMMSS.png` and the page returns to
+  `~/.local/share/zerosdr/fax/fax_12.6274MHz_YYYYMMDD_HHMMSS.png` and the page returns to
   WAIT four seconds later, so back-to-back charts are received unattended.
 - Charts that are already on the air have no start tone: press `ENTER` to join,
   then `A` (or `↑`/`↓`) to align the rows.

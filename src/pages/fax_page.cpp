@@ -24,7 +24,7 @@ constexpr uint32_t kFaxSampleRate = 288000;
 constexpr int kWfWidth = 320;
 constexpr int kWfHeight = 26;
 
-std::string imagePath() {
+std::string imagePath(uint32_t frequency_hz) {
     const char* xdg = std::getenv("XDG_DATA_HOME");
     std::filesystem::path dir;
     if (xdg && *xdg) {
@@ -42,9 +42,13 @@ std::string imagePath() {
     struct tm local {};
     localtime_r(&now, &local);
     char name[64];
-    std::snprintf(name, sizeof(name), "fax_%04d%02d%02d_%02d%02d%02d.png",
-                  local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
-                  local.tm_hour, local.tm_min, local.tm_sec);
+    // Keep the tuned frequency in the name: a station repeats the same chart
+    // on several bands, and the folder fills up quickly during unattended
+    // reception.
+    std::snprintf(name, sizeof(name),
+                  "fax_%.4fMHz_%04d%02d%02d_%02d%02d%02d.png",
+                  frequency_hz / 1e6, local.tm_year + 1900, local.tm_mon + 1,
+                  local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
     return (dir / name).string();
 }
 
@@ -229,7 +233,7 @@ void FaxPage::decodeLoop() {
 void FaxPage::saveImage() {
     std::lock_guard<std::mutex> lock(decoder_mutex_);
     if (decoder_.height() <= 0) return;
-    const std::string path = imagePath();
+    const std::string path = imagePath(frequency_hz_);
     const int src_w = decoder_.width();
     const int src_h = decoder_.height();
     const uint8_t* src = decoder_.pixels();
