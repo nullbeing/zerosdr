@@ -165,9 +165,28 @@ bool DabPage::handleInput(AppKeyCode key) {
     return true;
 }
 
+namespace {
+// Remove one UTF-8 code point from the end (never split a multibyte glyph).
+void popCodepoint(std::string& text) {
+    while (!text.empty()) {
+        const unsigned char c = static_cast<unsigned char>(text.back());
+        text.pop_back();
+        if ((c & 0xC0) != 0x80) break;
+    }
+}
+}  // namespace
+
 void DabPage::drawLabel(int x, int y, int width, const std::string& text, uint16_t color) {
     if (font_.valid()) {
-        font_.draw(fb_, x, y + 10, text.c_str(), color, 255, width);
+        std::string shown = text;
+        if (width > 0 && font_.textWidth(shown.c_str()) > width) {
+            while (!shown.empty() &&
+                   font_.textWidth((shown + "..").c_str()) > width) {
+                popCodepoint(shown);
+            }
+            shown += "..";
+        }
+        font_.draw(fb_, x, y + 10, shown.c_str(), color, 255, width);
     } else {
         std::string ascii;
         for (unsigned char c : text) {

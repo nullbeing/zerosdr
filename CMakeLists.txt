@@ -320,6 +320,16 @@ target_include_directories(viterbi_neon_test PRIVATE
 )
 target_link_libraries(viterbi_neon_test PRIVATE welle_dab)
 
+# Channel plan helpers: formatMHz / parseMHz / channelLabel.
+add_executable(dab_channels_test
+    tests/dab_channels_test.cpp
+    src/dab/dab_channels.cpp
+)
+target_include_directories(dab_channels_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+add_test(NAME dab_channels_test COMMAND dab_channels_test)
+
 # Link libraries
 target_link_libraries(zerosdr PRIVATE
     ${RTL_SDR_LIB}

@@ -66,6 +66,11 @@ public:
                 static_cast<int32_t>((iq_.size() - position_) / 2));
             // (byte - 127.5) / 128 for interleaved I/Q bytes; std::complex<float>
             // is two adjacent floats, so the bytes convert in one flat run.
+            // std::complex<float> is two adjacent floats on every ABI we
+            // support; assert it so a toolchain change cannot silently break
+            // this bulk conversion.
+            static_assert(sizeof(std::complex<float>) == 2 * sizeof(float),
+                          "std::complex<float> must be two adjacent floats");
             float* out = reinterpret_cast<float*>(output + copied);
             const uint8_t* in = iq_.data() + position_;
             const int32_t count = block * 2;
@@ -212,6 +217,7 @@ struct Receiver::Impl final : RadioControllerInterface, ProgrammeHandlerInterfac
     }
 
     int nearestGain(int requested) const {
+        if (tuner_gains.empty()) return requested;
         return *std::min_element(tuner_gains.begin(), tuner_gains.end(), [=](int a, int b) {
             return std::abs(a - requested) < std::abs(b - requested);
         });
