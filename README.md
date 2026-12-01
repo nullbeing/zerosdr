@@ -59,7 +59,7 @@ Plug in an RTL-SDR dongle, press `H` on the SDR page for the key list and
 | Pages: RFI, ADSB, AIS, ACARS, APRS, spectrum, fax, DAB, scanner | [docs/en/pages.md](docs/en/pages.md) |
 | Settings, radar map, bandwidth, zoom | [docs/en/settings.md](docs/en/settings.md) |
 | Troubleshooting | [docs/en/troubleshooting.md](docs/en/troubleshooting.md) |
-| Build and cross-compile | [BUILD.md](BUILD.md) |
+| Build and cross-compile | [docs/en/build.md](docs/en/build.md) |
 | 中文文档 | [docs/zh-CN/](docs/zh-CN/) |
 
 ## License

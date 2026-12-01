@@ -51,7 +51,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc
 | 页面：RFI、ADSB、AIS、ACARS、APRS、频谱、传真、DAB、扫描仪 | [docs/zh-CN/pages.md](docs/zh-CN/pages.md) |
 | 设置、雷达地图、带宽、缩放 | [docs/zh-CN/settings.md](docs/zh-CN/settings.md) |
 | 常见问题 | [docs/zh-CN/troubleshooting.md](docs/zh-CN/troubleshooting.md) |
-| 编译与交叉编译 | [BUILD.md](BUILD.md) |
+| 编译与交叉编译 | [docs/zh-CN/build.md](docs/zh-CN/build.md) |
 | English docs | [docs/en/](docs/en/) |
 
 ## 许可证

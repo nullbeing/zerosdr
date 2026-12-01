@@ -85,7 +85,7 @@ standard librtlsdr udev rule (no root); on a fresh system install that rule or
 add your user to `plugdev`.
 
 Full walkthrough and recovery notes: [cardputerzero.md](../../cardputerzero.md) (Chinese).
-Build/package details: [BUILD.md](../../BUILD.md).
+Build/package details: [BUILD.md](build.md).
 
 To build the package instead:
 

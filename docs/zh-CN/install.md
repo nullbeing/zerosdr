@@ -82,7 +82,7 @@ systemctl --user restart APPLaunch.service
 不需要 root；新系统上请先安装该规则，或把用户加入 `plugdev`。
 
 完整部署与恢复说明见 [cardputerzero.md](../../cardputerzero.md)；构建与打包见
-[BUILD.md](../../BUILD.md)。
+[BUILD.md](build.md)。
 
 构建安装包：
 
