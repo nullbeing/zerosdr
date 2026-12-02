@@ -156,6 +156,9 @@ bool DabPage::handleInput(AppKeyCode key) {
         case APPKEY_ENTER: playSelection(); break;
         case APPKEY_SPACE:
         case APPKEY_ESC:
+            if (key == APPKEY_ESC && playing_ < 0) {
+                return false;  // nothing playing: ESC opens the page menu
+            }
             receiver_.stop();
             playing_ = -1;
             status_.clear();

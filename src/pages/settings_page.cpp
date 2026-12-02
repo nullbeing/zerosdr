@@ -609,8 +609,7 @@ bool SettingsPage::handleInput(AppKeyCode key) {
             return true;
         }
         case APPKEY_ESC:
-            back_armed_ = true;
-            return false;
+            return false;  // PageManager opens the page menu
         default:
             return false;
     }

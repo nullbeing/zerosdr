@@ -510,6 +510,9 @@ bool ADSBPage::handleInput(AppKeyCode key) {
     } else if (view_mode_ == VIEW_SETTINGS) {
         handleSettingsInput(key);
     }
+    if (key == APPKEY_ESC && view_mode_ == VIEW_LIST) {
+        return false;  // let PageManager open the page menu
+    }
     return true;
 }
 

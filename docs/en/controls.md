@@ -1,5 +1,8 @@
 # Keys and shortcuts
 
+> A short `ESC` on any page opens the page menu; keep holding it for two
+> seconds to quit. Inside a detail view or help overlay it closes that first.
+
 > Hold `↑`/`↓` to repeat: after 400 ms the key repeats 8 times a second,
 > speeding up to 16 times a second. Works on every page and in the `Tab` menu.
 

@@ -448,7 +448,11 @@ bool SDRPage::handleInput(AppKeyCode key) {
         handleFrequencyInput(key);
         return true;
     }
-    if (key == APPKEY_DOT || key == APPKEY_BACKSPACE || key == APPKEY_ENTER || key == APPKEY_ESC) {
+    if (key == APPKEY_DOT || key == APPKEY_BACKSPACE || key == APPKEY_ENTER ||
+        key == APPKEY_ESC) {
+        if (key == APPKEY_ESC && freq_input_len_ == 0) {
+            return false;  // nothing to cancel: ESC opens the page menu
+        }
         handleFrequencyInput(key);
         return true;
     }
