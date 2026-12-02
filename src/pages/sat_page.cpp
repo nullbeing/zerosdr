@@ -81,7 +81,6 @@ void SatPage::onEnter() {
     first_ = 0;
     refresh(false);
     if (tle_age_days_ < 0.0 || tle_age_days_ > 1.0) startFetch();
-    dirty_ = true;
     render();
 }
 
@@ -105,7 +104,6 @@ void SatPage::refresh(bool allow_fetch) {
         tle_age_days_ = (std::time(nullptr) - catalog_.updated_unix) / 86400.0;
     }
     predictAll();
-    dirty_ = true;
 }
 
 void SatPage::startFetch() {
@@ -114,7 +112,6 @@ void SatPage::startFetch() {
     if (!fetch_state_->compare_exchange_strong(expected, 1)) return;
     status_ = "updating...";
     status_until_ = 0.0;
-    dirty_ = true;
     auto state = fetch_state_;
     std::thread([state]() {
         const bool ok = sat::updateCatalog("amateur");
@@ -175,25 +172,19 @@ void SatPage::update(float delta_time) {
                 status_ = "update failed (offline)";
                 status_until_ = now + 6.0;
             }
-            dirty_ = true;
         }
     }
     if (status_until_ > 0.0 && now >= status_until_) {
         status_.clear();
         status_until_ = 0.0;
-        dirty_ = true;
     }
-    // Re-predict every five minutes so the "in Xm" column stays current, and
-    // redraw once a second so the countdown and the live sky position move.
+    // Re-predict every five minutes so the "in Xm" column stays current.
     if (last_predict_ > 0 && now - last_predict_ > 300.0) {
         predictAll();
-        dirty_ = true;
     }
-    render_accum_ += delta_time;
-    if (dirty_ && render_accum_ < 0.15f) return;
-    if (!dirty_ && render_accum_ < 1.0f) return;
-    render_accum_ = 0.0f;
-    dirty_ = false;
+    (void)delta_time;
+    // Repaint every frame: like the other pages this also keeps the console
+    // cursor out of the picture and the countdown live.
     render();
 }
 
@@ -252,11 +243,16 @@ std::string SatPage::tleAge() const {
 
 std::string SatPage::passSummary(size_t index) const {
     if (!has_pass_[index]) return "no pass";
-    char in[16];
-    formatIn(passes_[index].aos - std::time(nullptr), in, sizeof(in));
+    const double now = static_cast<double>(std::time(nullptr));
+    char when[16];
+    if (now >= passes_[index].aos && now <= passes_[index].los) {
+        std::snprintf(when, sizeof(when), "now");
+    } else {
+        formatIn(passes_[index].aos - now, when, sizeof(when));
+    }
     char buffer[48];
     std::snprintf(buffer, sizeof(buffer), "%c%s el%2.0f %s",
-                  sunlit_[index] ? '*' : ' ', in, passes_[index].max_el,
+                  sunlit_[index] ? '*' : ' ', when, passes_[index].max_el,
                   compass(passes_[index].aos_az));
     return buffer;
 }
@@ -507,7 +503,6 @@ bool SatPage::handleInput(AppKeyCode key) {
     if (help_) {
         if (key == APPKEY_H || key == APPKEY_ESC) {
             help_ = false;
-            dirty_ = true;
             return true;
         }
         return true;
@@ -518,26 +513,21 @@ bool SatPage::handleInput(AppKeyCode key) {
         case APPKEY_DOWN:
             if (count > 0) {
                 selected_ = (selected_ + 1) % count;
-                dirty_ = true;
             }
             return true;
         case APPKEY_UP:
             if (count > 0) {
                 selected_ = (selected_ + count - 1) % count;
-                dirty_ = true;
             }
             return true;
         case APPKEY_ENTER:
             view_ = view_ == View::List ? View::Sky : View::List;
-            dirty_ = true;
             return true;
         case APPKEY_S:
             startFetch();
-            dirty_ = true;
             return true;
         case APPKEY_H:
             help_ = true;
-            dirty_ = true;
             return true;
         case APPKEY_ESC:
             return false;  // PageManager opens the page menu

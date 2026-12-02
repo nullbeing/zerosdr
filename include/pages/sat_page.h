@@ -64,9 +64,7 @@ private:
     double status_until_ = 0.0;
     double tle_age_days_ = -1.0;
     std::shared_ptr<std::atomic<int>> fetch_state_;
-    bool dirty_ = true;
     bool help_ = false;
-    float render_accum_ = 0.0f;
     double last_predict_ = 0.0;
 };
 

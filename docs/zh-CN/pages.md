@@ -371,7 +371,7 @@ Band III（174–240 MHz）国际段加中国/韩国偏移块，共 92 个 block
 `Tab` → **SAT**（第三行，DAB+ 之后）。页面通过 Wi-Fi 下载 Celestrak 的
 *amateur* TLE 组，缓存到 `~/.cache/zerosdr/tle/amateur.txt`，每天自动更新一次。
 每颗卫星用内置的近地 SGP4（Vallado）推算，列表按最近过境排序，显示 24 小时内
-的下一次过境：距 AOS 的时间、最高仰角和 AOS 方位。`*` 表示最高点时卫星被太阳
+的下一次过境：距 AOS 的时间（过境进行中显示 `now`）、最高仰角和 AOS 方位。`*` 表示最高点时卫星被太阳
 照亮（夜空中可见）。
 
 | 按键 | 作用 |

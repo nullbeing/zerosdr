@@ -100,9 +100,13 @@ bool loadCatalog(const std::string& group, bool allow_fetch, Catalog& out,
 bool nextPass(const Satellite& satellite, double lat, double lon, double start,
               double hours, double min_el, Pass& out) {
     constexpr double step = 60.0;
-    const int steps = static_cast<int>(hours * 3600.0 / step);
+    // Start twenty minutes early so a pass that is already in progress keeps
+    // its real AOS and peak instead of being cut at the current time.
+    constexpr double warmup = 20.0 * 60.0;
+    const double scan_from = start - warmup;
+    const int steps = static_cast<int>((hours * 3600.0 + warmup) / step);
 
-    double prev_t = start;
+    double prev_t = scan_from;
     double prev_el = -90.0;
     bool inside = false;
     double aos = 0.0, aos_az = 0.0;
@@ -110,7 +114,7 @@ bool nextPass(const Satellite& satellite, double lat, double lon, double start,
     double los = 0.0, los_az = 0.0;
 
     for (int i = 0; i <= steps; ++i) {
-        const double t = start + i * step;
+        const double t = scan_from + i * step;
         double az = 0.0, el = -90.0, range = 0.0;
         if (!satellite.lookAngles(t, lat, lon, az, el, range)) continue;
 
@@ -131,7 +135,7 @@ bool nextPass(const Satellite& satellite, double lat, double lon, double start,
                 los = t;
                 los_az = az;
                 inside = false;
-                if (best_el >= min_el) {
+                if (best_el >= min_el && los > start) {
                     out.aos = aos;
                     out.los = los;
                     out.aos_az = aos_az;
@@ -155,7 +159,7 @@ bool nextPass(const Satellite& satellite, double lat, double lon, double start,
                     out.tca_az = peak_az;
                     return true;
                 }
-                // Too low: keep scanning for the next one.
+                // Too low or already over: keep scanning for the next one.
                 best_el = -90.0;
             }
         }

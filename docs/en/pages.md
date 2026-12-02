@@ -570,8 +570,8 @@ Notes:
 *amateur* TLE group over Wi-Fi, caches it in
 `~/.cache/zerosdr/tle/amateur.txt` and refreshes it once a day. Every satellite
 is propagated with the built-in near-Earth SGP4 (Vallado), and the list shows
-the next pass within 24 hours, soonest first: time to AOS, peak elevation and
-the AOS compass point. A `*` marks passes that are sunlit at the peak, i.e.
+the next pass within 24 hours, soonest first: time to AOS (`now` while the
+pass is in progress), peak elevation and the AOS compass point. A `*` marks passes that are sunlit at the peak, i.e.
 visible against a dark sky.
 
 | Key | Action |
