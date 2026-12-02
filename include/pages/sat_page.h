@@ -5,6 +5,7 @@
 #include "audio_output.h"
 #include "core/ipage.h"
 #include "framebuffer.h"
+#include "imu_compass.h"
 #include "input_handler.h"
 #include "sat/catalog.h"
 #include "sdr_controller.h"
@@ -28,7 +29,8 @@
  */
 class SatPage : public IPage {
 public:
-    SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio);
+    SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio,
+            ImuCompass& imu);
 
     bool init() override;
     void cleanup() override;
@@ -77,11 +79,13 @@ private:
     void drawText8(int x, int y, const char* text, uint16_t color);
     void drawRight8(int right, int y, const char* text, uint16_t color);
     void drawBarText(int y, const char* text, uint16_t color);
+    void drawBarRight(int baseline, const char* text, uint16_t color);
     bool ensureFreqFont();
 
     Framebuffer& fb_;
     SDRController& sdr_;
     AudioOutput& audio_;
+    ImuCompass& imu_;
     sat::Catalog catalog_;
     std::vector<sat::Pass> passes_;
     std::vector<char> has_pass_;
@@ -96,6 +100,10 @@ private:
     double tle_age_days_ = -1.0;
     std::shared_ptr<std::atomic<int>> fetch_state_;
     bool help_ = false;
+    bool compass_enabled_ = true;
+    bool sky_heading_up_ = true;
+    float sky_rotation_ = 0.0f;
+    bool radar_red_ = false;
     TtfText ui_font_;
     bool ui_font_loaded_ = false;
     TtfText freq_font_;

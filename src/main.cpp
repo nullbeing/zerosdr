@@ -23,6 +23,7 @@
 #include "pages/dab_page.h"
 #include "pages/settings_page.h"
 #include "pages/sat_page.h"
+#include "imu_compass.h"
 #include "app_config.h"
 #include "system_volume.h"
 #include "screenshot.h"
@@ -279,7 +280,11 @@ int main(int argc, char* argv[]) {
 
     page_manager.registerPage(std::make_unique<RfiPage>(fb, sdr));
 
-    auto adsb_page = std::make_unique<ADSBPage>(fb, sdr, input, adsb_ui, radar_ui);
+    // One compass instance shared by the ADSB radar and the satellite sky
+    // plot, so both rotate with the same heading.
+    ImuCompass imu_compass;
+    auto adsb_page = std::make_unique<ADSBPage>(fb, sdr, input, adsb_ui, radar_ui,
+                                                imu_compass);
     auto* adsb = adsb_page.get();
     page_manager.registerPage(std::move(adsb_page));
 
@@ -299,7 +304,7 @@ int main(int argc, char* argv[]) {
         std::make_unique<ScannerPage>(fb, sdr, audio_output, input));
     page_manager.registerPage(std::make_unique<DabPage>(fb, sdr, audio_output,
         [adsb] { adsb->releaseReceiver(); }));
-    page_manager.registerPage(std::make_unique<SatPage>(fb, sdr, audio_output));
+    page_manager.registerPage(std::make_unique<SatPage>(fb, sdr, audio_output, imu_compass));
     page_manager.registerPage(std::make_unique<SettingsPage>(fb));
 
     std::cout << "Starting main loop with " << 12 << " pages..." << std::endl;

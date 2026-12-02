@@ -37,7 +37,8 @@ class InputHandler;
 class ADSBPage : public IPage {
 public:
     ADSBPage(Framebuffer& fb, SDRController& sdr, InputHandler& input,
-             ADSBUIRenderer& ui, RadarUIRenderer& radar_ui);
+             ADSBUIRenderer& ui, RadarUIRenderer& radar_ui,
+             ImuCompass& imu);
     ~ADSBPage();
 
     // IPage interface implementation
@@ -98,7 +99,7 @@ private:
 
     // Compass (BMI270 + BMM150). When the board has no IMU the radar stays
     // north-up and the I key is a no-op.
-    ImuCompass imu_;
+    ImuCompass& imu_;
     bool imu_enabled_;            // Poll the compass at all
     bool heading_up_;             // Rotate the scope so the heading is at the top
     float radar_rotation_;        // Smoothed rotation currently drawn

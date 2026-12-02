@@ -579,17 +579,25 @@ visible against a dark sky.
 | `↑`/`↓` | Select a satellite |
 | `Enter` | Toggle the list and sky views |
 | `T` | Track the selected satellite (takes the RTL-SDR) |
+| `I` | Sky view: heading-up / fixed north (compass) |
 | `S` | Download fresh TLEs (Wi-Fi) |
 | `H` | Key help |
 | `Tab` / `ESC` | Page menu |
 
-The sky view is a north-up polar plot: the horizon is the rim, the dotted
-rings are 30° and 60° elevation, the cyan line is the pass track, the cyan
-squares are AOS and LOS, the yellow diamond is the peak and the green square
-is where the satellite is right now. The right column lists AOS / MAX / LOS in
-UTC, the pass duration and whether the peak is in sunlight, counts down to
-AOS and draws the AOS→LOS timeline with the peak marked. During a pass it
-adds live azimuth, elevation and range.
+The sky view uses the same scope style as the ADSB radar (it follows
+`radar.theme`): the horizon is the solid rim, the dashed rings are 30° and 60°
+elevation, ticks run around the rim and the N/E/S/W labels ride on the compass
+rose. The cyan line is the pass track, the cyan squares are AOS and LOS, the
+yellow diamond is the peak and the green square is where the satellite is
+right now. The right column lists AOS / MAX / LOS in UTC, the pass duration
+and whether the peak is in sunlight, counts down to AOS and draws the
+AOS→LOS timeline with the peak marked. During a pass it adds live azimuth,
+elevation and range.
+
+The scope is heading-up by default, using the same BMI270 + BMM150 compass as
+the ADSB radar (the heading is shared, not read twice). The top-right of the
+status bar shows the current `HDG` and the `I NORTH` shortcut; `I` switches
+between heading-up and fixed north. Without an IMU the scope stays north-up.
 
 ![Pass sky view](../../images/sat-sky.png)
 

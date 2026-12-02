@@ -28,10 +28,9 @@ constexpr int kStatsY = 152;
 constexpr int kStatsH = 18;
 constexpr int kRowHeight = 19;
 constexpr int kRows = 6;
-constexpr int kPlotCx = 76;
-constexpr int kPlotCy = 88;
-constexpr int kPlotRadius = 52;
-constexpr uint16_t kSkyGrid = 0x9CF3;  // light grey sky grid, not pure white
+constexpr int kPlotCx = 74;
+constexpr int kPlotCy = 95;
+constexpr int kPlotRadius = 62;
 
 const char* compass(double az) {
     static const char* const names[] = {"N",  "NNE", "NE", "ENE", "E",  "ESE",
@@ -70,19 +69,22 @@ void formatMhz(uint32_t hz, char* buffer, size_t size) {
     }
 }
 
-// Azimuth/elevation in degrees -> pixel on the polar plot (north up).
-void skyPoint(double az, double el, int& x, int& y) {
+// Azimuth/elevation in degrees -> pixel on the polar plot. `rotation` is the
+// compass heading placed at the top (0 = north up).
+void skyPoint(double az, double el, double rotation, int& x, int& y) {
     el = std::max(0.0, std::min(90.0, el));
     const double r = kPlotRadius * (90.0 - el) / 90.0;
-    const double rad = az * kPi / 180.0;
+    const double rad = (az - rotation) * kPi / 180.0;
     x = kPlotCx + static_cast<int>(std::lround(std::sin(rad) * r));
     y = kPlotCy - static_cast<int>(std::lround(std::cos(rad) * r));
 }
 
 }  // namespace
 
-SatPage::SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio)
-    : fb_(fb), sdr_(sdr), audio_(audio), demod_(kTrackSampleRate) {}
+SatPage::SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio,
+                 ImuCompass& imu)
+    : fb_(fb), sdr_(sdr), audio_(audio), imu_(imu),
+      demod_(kTrackSampleRate) {}
 
 bool SatPage::init() { return true; }
 
@@ -94,6 +96,16 @@ void SatPage::loadConfig() {
     if (adsb != data.end() && adsb->is_object()) {
         latitude_ = adsb->value("observer_latitude", latitude_);
         longitude_ = adsb->value("observer_longitude", longitude_);
+    }
+    const auto imu = data.find("imu");
+    if (imu != data.end() && imu->is_object()) {
+        compass_enabled_ = imu->value("enabled", true);
+        imu_.setOffsetDeg(imu->value("offset_deg", 0.0f));
+        imu_.setInvert(imu->value("invert", false));
+    }
+    const auto radar = data.find("radar");
+    if (radar != data.end() && radar->is_object()) {
+        radar_red_ = radar->value("theme", "green") == "red";
     }
     loadSatConfig();
 }
@@ -107,6 +119,7 @@ void SatPage::loadSatConfig() {
     agc_ = sat->value("agc", agc_);
     gain_tenths_ = sat->value("gain_tenths", gain_tenths_);
     audio_agc_ = sat->value("audio_agc", audio_agc_);
+    sky_heading_up_ = sat->value("heading_up", sky_heading_up_);
     demod_mode_ = std::max(0, std::min(2, demod_mode_));
 }
 
@@ -118,6 +131,7 @@ void SatPage::saveSatConfig() {
     sat["agc"] = agc_;
     sat["gain_tenths"] = gain_tenths_;
     sat["audio_agc"] = audio_agc_;
+    sat["heading_up"] = sky_heading_up_;
     if (nominal_hz_ > 0 && selected_ >= 0 &&
         selected_ < static_cast<int>(catalog_.satellites.size())) {
         sat["frequencies"][std::to_string(catalog_.satellites[(size_t)selected_].norad())] =
@@ -155,6 +169,7 @@ void SatPage::onEnter() {
     first_ = 0;
     refresh(false);
     if (tle_age_days_ < 0.0 || tle_age_days_ > 1.0) startFetch();
+    if (compass_enabled_ && !imu_.available()) imu_.open();
     render();
 }
 
@@ -453,6 +468,18 @@ void SatPage::update(float delta_time) {
         status_.clear();
         status_until_ = 0.0;
     }
+    if (compass_enabled_ && imu_.available()) imu_.update(delta_time);
+    if (view_ == View::Sky) {
+        float target = 0.0f;
+        if (sky_heading_up_ && compass_enabled_ && imu_.hasHeading()) {
+            target = imu_.heading();
+        }
+        const float delta =
+            std::remainder(target - sky_rotation_, 360.0f);
+        const float step = std::min(1.0f, delta_time * 8.0f);
+        sky_rotation_ =
+            std::fmod(sky_rotation_ + delta * step + 360.0f, 360.0f);
+    }
     if (last_predict_ > 0 && now - last_predict_ > 300.0) {
         int keep_norad = -1;
         if (selected_ >= 0 &&
@@ -596,6 +623,18 @@ bool SatPage::ensureFreqFont() {
     return loadDefaultUiFont(freq_font_, 24);
 }
 
+void SatPage::drawBarRight(int baseline, const char* text, uint16_t color) {
+    ensureUiFont();
+    if (ui_font_.valid()) {
+        const int width = ui_font_.textWidth(text);
+        ui_font_.draw(fb_, fb_.getWidth() - 2 - width, baseline, text, color);
+    } else {
+        drawText8(fb_.getWidth() - 2 -
+                      static_cast<int>(std::strlen(text)) * 9,
+                  baseline - 13, text, color);
+    }
+}
+
 std::string SatPage::countdownText(size_t index) const {
     if (!has_pass_[index]) return "--";
     const double now = static_cast<double>(std::time(nullptr));
@@ -665,6 +704,16 @@ void SatPage::render() {
                       demodName());
     }
     drawBarText(13, bar, COLOR_ADSB_STATUSBAR_TEXT);
+    if (view_ == View::Sky) {
+        char hint[32];
+        if (compass_enabled_ && imu_.hasHeading()) {
+            std::snprintf(hint, sizeof(hint), "HDG %03.0f  I NORTH",
+                          imu_.heading());
+        } else {
+            std::snprintf(hint, sizeof(hint), "I NORTH");
+        }
+        drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
+    }
 
     switch (view_) {
         case View::List: renderList(); break;
@@ -673,7 +722,12 @@ void SatPage::render() {
     }
     if (help_) renderHelp();
 
-    // Bottom bar: keys, or the transient TLE status.
+    // Bottom bar: keys, or the transient TLE status. The sky view is the
+    // satellite detail and uses the full height, so it has no bottom bar.
+    if (view_ == View::Sky) {
+        fb_.update();
+        return;
+    }
     fb_.fillRect(0, kStatsY, w, kStatsH, COLOR_ADSB_STATUSBAR_BG);
     char bottom[80];
     if (freq_editing_ && view_ != View::Track) {
@@ -687,9 +741,6 @@ void SatPage::render() {
             std::snprintf(bottom, sizeof(bottom),
                           "ENTER sky   T track   S TLE   H help");
         }
-    } else if (view_ == View::Sky) {
-        std::snprintf(bottom, sizeof(bottom),
-                      "ENTER list   T track   S TLE   H help");
     } else if (freq_editing_) {
         std::snprintf(bottom, sizeof(bottom),
                       "TYPE MHz   ENTER set   ESC cancel");
@@ -774,27 +825,78 @@ void SatPage::renderSky() {
     const int count = static_cast<int>(catalog_.satellites.size());
     if (count == 0) return;
 
-    // Elevation rings at 60, 30 and 0 degrees, drawn as dotted circles.
+    // Same scope palette as the ADSB radar (it follows radar.theme).
+    const uint16_t ring = radar_red_ ? 0xF946 : 0x07E0;
+    const uint16_t label = radar_red_ ? 0xFCD1 : 0x9E9F;
+    const float rot = sky_rotation_;
+
+    // 60/30 degree rings dashed, the horizon solid; ticks every 15 degrees
+    // on the rim and cardinal labels riding on the compass rose, like the
+    // ADSB radar scope.
     for (int step = 1; step <= 3; ++step) {
-        const int r = kPlotRadius * step / 3;
-        for (int a = 0; a < 360; a += 4) {
-            const double rad = a * kPi / 180.0;
-            const int x = kPlotCx + static_cast<int>(std::lround(std::sin(rad) * r));
-            const int y = kPlotCy - static_cast<int>(std::lround(std::cos(rad) * r));
-            fb_.drawPixel(x, y, kSkyGrid);
+        const double el = (step == 3) ? 0.0 : (step == 2 ? 30.0 : 60.0);
+        if (step == 3) {
+            int px = 0, py = 0;
+            skyPoint(0.0, 0.0, 0.0, px, py);
+            for (int a = 1; a <= 360; ++a) {
+                int x = 0, y = 0;
+                skyPoint(static_cast<double>(a), 0.0, 0.0, x, y);
+                fb_.drawLine(px, py, x, y, ring);
+                px = x;
+                py = y;
+            }
+        } else {
+            for (int a = 0; a < 360; ++a) {
+                if ((a / 4) % 2) continue;  // dashed
+                int x = 0, y = 0;
+                skyPoint(static_cast<double>(a), el, 0.0, x, y);
+                fb_.drawPixel(x, y, ring);
+            }
         }
     }
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 * 2 - 8, "30", kSkyGrid);
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 - 8, "60", kSkyGrid);
-    drawText(kPlotCx - 2, kPlotCy - kPlotRadius - 10, "N", kSkyGrid);
-    drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", kSkyGrid);
-    drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", kSkyGrid);
-    drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", kSkyGrid);
-    fb_.drawPixel(kPlotCx, kPlotCy, kSkyGrid);
-    fb_.drawPixel(kPlotCx - 1, kPlotCy, kSkyGrid);
-    fb_.drawPixel(kPlotCx + 1, kPlotCy, kSkyGrid);
-    fb_.drawPixel(kPlotCx, kPlotCy - 1, kSkyGrid);
-    fb_.drawPixel(kPlotCx, kPlotCy + 1, kSkyGrid);
+
+    for (int a = 0; a < 360; a += 15) {
+        const int len = (a % 30 == 0) ? 6 : 3;
+        const double rad = (a - rot) * kPi / 180.0;
+        const int x1 = kPlotCx + static_cast<int>(std::lround(
+                           std::sin(rad) * (kPlotRadius - len)));
+        const int y1 = kPlotCy - static_cast<int>(std::lround(
+                           std::cos(rad) * (kPlotRadius - len)));
+        const int x2 = kPlotCx + static_cast<int>(std::lround(
+                           std::sin(rad) * kPlotRadius));
+        const int y2 = kPlotCy - static_cast<int>(std::lround(
+                           std::cos(rad) * kPlotRadius));
+        fb_.drawLine(x1, y1, x2, y2, ring);
+    }
+
+    static const char* const kCardinals[4] = {"N", "E", "S", "W"};
+    const int label_radius = kPlotRadius + 7;
+    for (int i = 0; i < 4; ++i) {
+        const double rad = (i * 90.0 - rot) * kPi / 180.0;
+        int x = kPlotCx + static_cast<int>(std::lround(
+                    std::sin(rad) * label_radius)) - 2;
+        int y = kPlotCy - static_cast<int>(std::lround(
+                    std::cos(rad) * label_radius)) - 4;
+        x = std::max(2, std::min(144, x));
+        y = std::max(22, std::min(170 - 9, y));
+        drawText(x, y, kCardinals[i], label);
+    }
+
+    // Elevation labels sit on the south-west diagonal, like the ADSB range
+    // labels, and do not rotate with the rose.
+    for (int step = 1; step <= 2; ++step) {
+        const int r = kPlotRadius * step / 3;
+        const int x = kPlotCx - static_cast<int>(r * 0.7071) - 10;
+        const int y = kPlotCy + static_cast<int>(r * 0.7071) - 4;
+        drawText(x, y, step == 1 ? "60" : "30", label);
+    }
+
+    // Zenith / observer cross.
+    fb_.drawPixel(kPlotCx, kPlotCy, label);
+    fb_.drawPixel(kPlotCx - 2, kPlotCy, label);
+    fb_.drawPixel(kPlotCx + 2, kPlotCy, label);
+    fb_.drawPixel(kPlotCx, kPlotCy - 2, label);
+    fb_.drawPixel(kPlotCx, kPlotCy + 2, label);
 
     const size_t sel = (size_t)selected_;
     std::string name = catalog_.satellites[sel].name();
@@ -802,19 +904,19 @@ void SatPage::renderSky() {
         name.resize(16);
         name += "..";
     }
-    drawText8(150, 22, name.c_str(), COLOR_WHITE);
+    drawText8(150, 24, name.c_str(), COLOR_WHITE);
 
     if (!has_pass_[sel]) {
-        drawText(150, 44, "NO PASS IN 24H", COLOR_TEXT_DIM);
-        drawText(150, 60, "Try S to update", COLOR_TEXT_DIM);
-        drawText(150, 76, "the orbit data (Wi-Fi)", COLOR_TEXT_DIM);
+        drawText(150, 46, "NO PASS IN 24H", COLOR_TEXT_DIM);
+        drawText(150, 62, "Try S to update", COLOR_TEXT_DIM);
+        drawText(150, 78, "the orbit data (Wi-Fi)", COLOR_TEXT_DIM);
         return;
     }
 
     const sat::Pass& pass = passes_[sel];
     const double now = static_cast<double>(std::time(nullptr));
 
-    // Ground track from AOS to LOS: cyan line with endpoint markers.
+    // Ground track from AOS to LOS in the rotating scope.
     bool have_prev = false;
     int px = 0, py = 0;
     for (double t = pass.aos; t <= pass.los; t += 5.0) {
@@ -826,7 +928,7 @@ void SatPage::renderSky() {
         }
         if (el < 0.0) continue;
         int x = 0, y = 0;
-        skyPoint(az, el, x, y);
+        skyPoint(az, el, rot, x, y);
         if (have_prev) fb_.drawLine(px, py, x, y, COLOR_SPECTRUM);
         px = x;
         py = y;
@@ -834,9 +936,9 @@ void SatPage::renderSky() {
     }
 
     int ax = 0, ay = 0, tx = 0, ty = 0, lx = 0, ly = 0;
-    skyPoint(pass.aos_az, 0.0, ax, ay);
-    skyPoint(pass.tca_az, pass.max_el, tx, ty);
-    skyPoint(pass.los_az, 0.0, lx, ly);
+    skyPoint(pass.aos_az, 0.0, rot, ax, ay);
+    skyPoint(pass.tca_az, pass.max_el, rot, tx, ty);
+    skyPoint(pass.los_az, 0.0, rot, lx, ly);
     fb_.fillRect(ax - 1, ay - 1, 3, 3, COLOR_CYAN);
     fb_.fillRect(lx - 1, ly - 1, 3, 3, COLOR_CYAN);
     fb_.drawPixel(tx, ty - 2, COLOR_YELLOW);
@@ -855,41 +957,41 @@ void SatPage::renderSky() {
     formatClock(pass.los, t3, sizeof(t3));
 
     std::snprintf(line, sizeof(line), "AOS %s %s", t1, compass(pass.aos_az));
-    drawText(150, 40, line, COLOR_TEXT_BRIGHT);
+    drawText(150, 46, line, COLOR_TEXT_BRIGHT);
     std::snprintf(line, sizeof(line), "MAX %s el%.0f", t2, pass.max_el);
-    drawText(150, 52, line, COLOR_YELLOW);
+    drawText(150, 60, line, COLOR_YELLOW);
     std::snprintf(line, sizeof(line), "LOS %s %s", t3, compass(pass.los_az));
-    drawText(150, 64, line, COLOR_TEXT_BRIGHT);
+    drawText(150, 74, line, COLOR_TEXT_BRIGHT);
 
     const int dur_min = static_cast<int>(std::lround((pass.los - pass.aos) / 60.0));
     std::snprintf(line, sizeof(line), "DUR %dm  %s", dur_min,
                   sunlit_[sel] ? "VIS" : "DARK");
-    drawText(150, 76, line, COLOR_TEXT_DIM);
+    drawText(150, 88, line, COLOR_TEXT_DIM);
 
     if (now >= pass.aos && now <= pass.los) {
         double az = 0.0, el = 0.0, range = 0.0;
         if (catalog_.satellites[sel].lookAngles(now, latitude_, longitude_, az,
                                                 el, range)) {
             int x = 0, y = 0;
-            skyPoint(az, el, x, y);
+            skyPoint(az, el, rot, x, y);
             fb_.fillRect(x - 2, y - 2, 5, 5, COLOR_GREEN);
             fb_.fillRect(x - 1, y - 1, 3, 3, COLOR_BG_DARK);
             std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f", az, el);
-            drawText(150, 90, line, COLOR_GREEN);
+            drawText(150, 104, line, COLOR_GREEN);
             std::snprintf(line, sizeof(line), "RNG %.0f km", range);
-            drawText(150, 102, line, COLOR_TEXT_DIM);
+            drawText(150, 118, line, COLOR_TEXT_DIM);
         }
     } else {
         char in[16];
         formatIn(pass.aos - now, in, sizeof(in));
         std::snprintf(line, sizeof(line), "IN %s", in);
-        drawText(150, 90, line, COLOR_TEXT_BRIGHT);
+        drawText(150, 104, line, COLOR_TEXT_BRIGHT);
     }
 
     // AOS -> LOS timeline, filled up to "now", with the peak marked.
     const int bar_x = 150;
     const int bar_w = w - 12 - bar_x;
-    const int bar_y = 114;
+    const int bar_y = 136;
     fb_.fillRect(bar_x, bar_y, bar_w, 3, COLOR_GRID);
     const double span = std::max(1.0, pass.los - pass.aos);
     const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
@@ -903,8 +1005,7 @@ void SatPage::renderSky() {
     fb_.fillRect(now_x, bar_y - 2, 1, 7, COLOR_WHITE);
     drawText(bar_x, bar_y + 7, "AOS", COLOR_TEXT_DIM);
     drawText(bar_x + bar_w - 3 * 7, bar_y + 7, "LOS", COLOR_TEXT_DIM);
-}
-void SatPage::renderTrack() {
+}void SatPage::renderTrack() {
     const int w = fb_.getWidth();
     if (catalog_.satellites.empty()) return;
 
@@ -1235,6 +1336,13 @@ bool SatPage::handleInput(AppKeyCode key) {
         case APPKEY_H:
             help_ = true;
             return true;
+        case APPKEY_I:
+            if (view_ == View::Sky) {
+                sky_heading_up_ = !sky_heading_up_;
+                saveSatConfig();
+                return true;
+            }
+            return false;
         case APPKEY_0:
         case APPKEY_1:
         case APPKEY_2:

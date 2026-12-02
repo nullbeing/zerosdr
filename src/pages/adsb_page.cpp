@@ -28,8 +28,10 @@ std::string findReadsbPath() {
 }  // namespace
 
 ADSBPage::ADSBPage(Framebuffer& fb, SDRController& sdr, InputHandler& input,
-                   ADSBUIRenderer& ui, RadarUIRenderer& radar_ui)
+                   ADSBUIRenderer& ui, RadarUIRenderer& radar_ui,
+                   ImuCompass& imu)
     : fb_(fb), sdr_(sdr), input_(input), ui_(ui), radar_ui_(radar_ui),
+      imu_(imu),
       view_mode_(VIEW_LIST),
       selected_index_(0),
       scroll_offset_(0),
