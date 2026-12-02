@@ -106,6 +106,10 @@ private:
     // The menu holds three rows but shows two; the view scrolls with a short
     // push animation when the selection moves off screen.
     int menu_scroll_ = 0;
+    // Hold-to-repeat for UP/DOWN, so long lists and menus scroll on every
+    // page without each page implementing its own timer.
+    AppKeyCode repeat_key_ = APPKEY_NONE;
+    int repeat_next_ms_ = 0;
     float menu_scroll_anim_ = 0.0f;
     std::vector<uint16_t> page_menu_snapshot_;
     std::vector<uint16_t> page_menu_dimmed_;  // snapshot + 45 % black

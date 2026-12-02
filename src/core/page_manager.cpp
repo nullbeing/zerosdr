@@ -191,6 +191,10 @@ int PageManager::run() {
                     current_page->handleInput(key);
                 }
             }
+            if (key == APPKEY_UP || key == APPKEY_DOWN) {
+                repeat_key_ = key;
+                repeat_next_ms_ = 400;  // first repeat after 400 ms
+            }
         }
 
         // Update current page (frozen only while the exit prompt, an overlay
@@ -290,6 +294,22 @@ int PageManager::run() {
 
         // Page menu: redraw the frozen frame plus the translucent bar every
         // loop so repeated blends never pile up.
+        if (repeat_key_ != APPKEY_NONE) {
+            const int held = input_.getHoldDuration(repeat_key_);
+            if (held == 0) {
+                repeat_key_ = APPKEY_NONE;
+            } else if (held >= repeat_next_ms_) {
+                if (page_menu_open_) {
+                    handlePageMenuInput(repeat_key_);
+                } else if (IPage* page = getCurrentPage()) {
+                    page->handleInput(repeat_key_);
+                }
+                // 8/s at first, then 12/s and 16/s the longer it is held.
+                const int step = held > 1500 ? 60 : (held > 800 ? 80 : 120);
+                repeat_next_ms_ = held + step;
+            }
+        }
+
         if (page_menu_open_) {
             restoreSnapshot(page_menu_snapshot_);
             updateMenuScroll(delta_time);

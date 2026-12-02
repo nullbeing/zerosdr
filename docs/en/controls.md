@@ -1,5 +1,8 @@
 # Keys and shortcuts
 
+> Hold `↑`/`↓` to repeat: after 400 ms the key repeats 8 times a second,
+> speeding up to 16 times a second. Works on every page and in the `Tab` menu.
+
 [Back to the README](../../README.md)
 
 ## Keyboard controls
