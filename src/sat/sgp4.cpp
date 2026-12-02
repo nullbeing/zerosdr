@@ -73,18 +73,6 @@ double tleFloat(const std::string& field) {
     return sign * std::strtod(("0." + mant).c_str(), nullptr) * std::pow(10.0, exp);
 }
 
-bool checksumOk(const std::string& line) {
-    if (line.size() < 69) return false;
-    int sum = 0;
-    for (int i = 0; i < 68; ++i) {
-        const char c = line[(size_t)i];
-        if (c >= '0' && c <= '9') sum += c - '0';
-        else if (c == '-') ++sum;
-    }
-    const char check = line[68];
-    return check >= '0' && check <= '9' && (sum % 10) == (check - '0');
-}
-
 void observerEcef(double lat, double lon, double alt_km, double out[3]) {
     const double phi = lat * kDeg;
     const double lam = lon * kDeg;
@@ -146,10 +134,6 @@ bool Satellite::init(const std::string& name, const std::string& line1_in,
     period_min_ = kTwoPi / no_kozai_;
     deep_ = period_min_ >= 225.0;
     if (deep_) return false;
-    if (checksumOk(line1) == false && checksumOk(line2) == false) {
-        // TLEs from some sources omit checksums; accept them anyway.
-    }
-
     const double ecco = ecco_;
     const double inclo = inclo_;
     const double argpo = argpo_;
