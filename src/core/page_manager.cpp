@@ -942,11 +942,6 @@ void PageManager::drawPageMenu() {
         restore_band(py + panel_h, h);
     }
 
-    const char* hint = "<> SELECT  UP/DOWN ROW  ENTER  ESC";
-    const int hint_w = (int)std::strlen(hint) * FONT_6X8_WIDTH;
-    int hint_y = py + panel_h + 6;
-    if (hint_y + FONT_6X8_HEIGHT > h) hint_y = py - 12;
-    drawText6x8((w - hint_w) / 2, hint_y, hint, COLOR_TEXT_BRIGHT);
 }
 
 void PageManager::updateMenuScroll(float delta_time) {

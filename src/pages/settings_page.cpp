@@ -225,7 +225,7 @@ void SettingsPage::render() {
 
     const int top = 24;
     const int row_h = 13;
-    const int visible = (h - top - 30) / row_h;
+    const int visible = (h - top - 6) / row_h;
 
     // Keep the selection inside the window.
     int first = 0;
@@ -279,9 +279,6 @@ void SettingsPage::render() {
         }
     }
 
-    fb_.fillRect(0, h - 16, w, 16, COLOR_STATUSBAR);
-    drawText(4, h - 13, "UP/DN SELECT  LR ADJUST  ENTER TOGGLE",
-             COLOR_TEXT_DIM);
     fb_.update();
 }
 
