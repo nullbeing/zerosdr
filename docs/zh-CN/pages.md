@@ -426,9 +426,8 @@ MHz，按 `Enter`。频率按卫星保存在配置文件的 `sat.frequencies` �
 - 音量就是系统音量（`Fn`+`D`/`S`），页面显示当前百分比；
 - 停止、离开页面或按 `ESC` 都会释放电视棒；回到 SDR 页时会自动重新打开并调谐；
 - `Fn`+`P` 截图，`Tab` 打开页面菜单，与其它页面一致；
-- 大字接收频率（SAT 与气象传真页）使用 JetBrains Mono（安装
-  `fonts-jetbrains-mono` 时，安装包会推荐安装）；没有该字体时退回
-  DejaVu Sans Mono；
+- 大字接收频率使用 JetBrains Mono（安装 `fonts-jetbrains-mono` 时，安装包会推荐
+  安装）；没有该字体时退回 DejaVu Sans Mono；
 - 电平条是原始 IQ 电平，开硬件 AGC 时在噪声上也会很高；想看真实强弱请按 `G`
   切到手动增益；
 - GREENCUBE（IO-117）在约 6000 km 的中地球轨道，过境可长达一小时；大多数业余

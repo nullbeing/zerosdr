@@ -2,7 +2,6 @@
 #define FAX_UI_RENDERER_H
 
 #include "framebuffer.h"
-#include "ui/ttf_text.h"
 #include "wefax/wefax_decoder.h"
 
 #include <cstdint>
@@ -77,14 +76,8 @@ private:
     void drawWait(int y, int h, const FaxView& view);
     void drawStatus(const FaxView& view);
     void drawPresetList(const FaxView& view);
-    bool ensureFreqFont() const;
-    bool ensureSmallFont() const;
 
     Framebuffer& fb_;
-    mutable TtfText freq_font_;
-    mutable bool freq_font_loaded_ = false;
-    mutable TtfText small_font_;
-    mutable bool small_font_loaded_ = false;
 
     static constexpr uint16_t kBg = 0x0841;
     static constexpr uint16_t kPanel = 0x10A2;

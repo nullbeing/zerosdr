@@ -1,7 +1,6 @@
 #include "ui/fax_ui_renderer.h"
 
 #include "font.h"
-#include "ui/mono_font.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,18 +20,6 @@ uint16_t gray565(int value) {
 }  // namespace
 
 FaxUIRenderer::FaxUIRenderer(Framebuffer& fb) : fb_(fb) {}
-
-bool FaxUIRenderer::ensureFreqFont() const {
-    if (freq_font_loaded_) return freq_font_.valid();
-    freq_font_loaded_ = true;
-    return loadMonoFont(freq_font_, 20);
-}
-
-bool FaxUIRenderer::ensureSmallFont() const {
-    if (small_font_loaded_) return small_font_.valid();
-    small_font_loaded_ = true;
-    return loadMonoFont(small_font_, 12);
-}
 
 void FaxUIRenderer::drawText(int x, int y, const char* text, uint16_t color) {
     int cursor = x;
@@ -206,12 +193,7 @@ void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
     char buf[20];
     // Which band the panadapter is looking at, right above the centre marker.
     std::snprintf(buf, sizeof(buf), "%.4fM", view.frequency_hz / 1e6);
-    if (ensureSmallFont()) {
-        const int label_w = small_font_.textWidth(buf);
-        small_font_.draw(fb_, 160 - label_w / 2, y + 11, buf, kText);
-    } else {
-        drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
-    }
+    drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
     if (view.snr_db > 0.5f) {
         const uint16_t c = view.snr_db >= 15.0f ? kGreen
                           : view.snr_db >= 6.0f ? kAccent : kDim;
@@ -279,11 +261,7 @@ void FaxUIRenderer::drawWait(int y, int h, const FaxView& view) {
 
     char line[48];
     std::snprintf(line, sizeof(line), "%.4f MHz  USB", view.frequency_hz / 1e6);
-    if (ensureFreqFont()) {
-        freq_font_.draw(fb_, 8, y + 34, line, kText);
-    } else {
-        drawText(8, y + 19, line, kText);
-    }
+    drawText(8, y + 19, line, kText);
 
     if (!view.station.empty()) {
         drawSmall(8, y + 37, view.station.c_str(), kAccent);
