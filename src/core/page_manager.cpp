@@ -807,6 +807,17 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
             fb_.drawLine(x + wave[i][0], y + wave[i][1],
                          x + wave[i + 1][0], y + wave[i + 1][1], color);
         }
+    } else if (std::strcmp(name, "Settings") == 0) {
+        // Gear: ring with eight teeth.
+        drawCircleOutline(x + 9, y + 9, 5, color);
+        for (int i = 0; i < 8; ++i) {
+            const float a = i * 3.14159265f / 4.0f;
+            fb_.drawLine(x + 9 + static_cast<int>(std::lround(std::cos(a) * 5.0f)),
+                         y + 9 + static_cast<int>(std::lround(std::sin(a) * 5.0f)),
+                         x + 9 + static_cast<int>(std::lround(std::cos(a) * 8.0f)),
+                         y + 9 + static_cast<int>(std::lround(std::sin(a) * 8.0f)),
+                         color);
+        }
     } else if (std::strcmp(name, "ACARS") == 0) {
         // Radio mast with two side waves.
         fb_.drawLine(x + 9, y + 16, x + 9, y + 7, color);
