@@ -99,6 +99,7 @@ private:
         int page_index;
         bool radar_shortcut;
         int row;
+        bool hidden = false;  // slot kept but not drawn (page hidden)
     };
     bool page_menu_open_ = false;
     std::vector<PageMenuEntry> page_menu_entries_;
