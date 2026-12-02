@@ -8,6 +8,7 @@
 #include "input_handler.h"
 #include "sat/catalog.h"
 #include "sdr_controller.h"
+#include "ui/ttf_text.h"
 
 #include <atomic>
 #include <cstdint>
@@ -70,8 +71,12 @@ private:
                         int scale);
     void drawRoundedPanel(int x, int y, int w, int h, int radius,
                           uint16_t color, float alpha);
-    std::string passSummary(size_t index) const;
+    std::string countdownText(size_t index) const;
     std::string tleAge() const;
+    void ensureUiFont();
+    void drawText8(int x, int y, const char* text, uint16_t color);
+    void drawRight8(int right, int y, const char* text, uint16_t color);
+    void drawBarText(int y, const char* text, uint16_t color);
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -90,6 +95,8 @@ private:
     double tle_age_days_ = -1.0;
     std::shared_ptr<std::atomic<int>> fetch_state_;
     bool help_ = false;
+    TtfText ui_font_;
+    bool ui_font_loaded_ = false;
 
     // Tracking (RTL-SDR + demodulator)
     AudioDemodulator demod_;

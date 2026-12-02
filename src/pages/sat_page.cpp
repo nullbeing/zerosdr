@@ -19,11 +19,18 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kLightSpeed = 299792458.0;
 constexpr uint32_t kTrackSampleRate = 1024000;
-constexpr int kRowHeight = 12;
-constexpr int kListTop = 20;
-constexpr int kPlotCx = 78;
-constexpr int kPlotCy = 96;
-constexpr int kPlotRadius = 60;
+constexpr int kStatusH = 20;
+constexpr int kHeaderY = 20;
+constexpr int kHeaderH = 18;
+constexpr int kListY = 38;
+constexpr int kListH = 114;
+constexpr int kStatsY = 152;
+constexpr int kStatsH = 18;
+constexpr int kRowHeight = 19;
+constexpr int kRows = 6;
+constexpr int kPlotCx = 76;
+constexpr int kPlotCy = 88;
+constexpr int kPlotRadius = 52;
 
 const char* compass(double az) {
     static const char* const names[] = {"N",  "NNE", "NE", "ENE", "E",  "ESE",
@@ -308,7 +315,7 @@ void SatPage::startTracking() {
             freq_editing_ = true;
             start_after_edit_ = true;
             freq_input_.clear();
-            track_error_ = "NO DOWNLINK KNOWN - TYPE MHz";
+            track_error_ = "NO DOWNLINK";
             view_ = View::Track;
             return;
         }
@@ -531,6 +538,61 @@ void SatPage::drawTextScaled(int x, int y, const char* text, uint16_t color,
     }
 }
 
+void SatPage::drawText8(int x, int y, const char* text, uint16_t color) {
+    int cursor = x;
+    for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        if (c < 0x20 || c > 0x7e) {
+            cursor += FONT_8X16_WIDTH + 1;
+            continue;
+        }
+        const uint8_t* glyph = font8x16[c - 0x20];
+        for (int row = 0; row < FONT_8X16_HEIGHT; ++row) {
+            for (int col = 0; col < FONT_8X16_WIDTH; ++col) {
+                if (glyph[row] & (0x80 >> col)) {
+                    fb_.drawPixel(cursor + col, y + row, color);
+                }
+            }
+        }
+        cursor += FONT_8X16_WIDTH + 1;
+    }
+}
+
+void SatPage::drawRight8(int right, int y, const char* text, uint16_t color) {
+    drawText8(right - static_cast<int>(std::strlen(text)) * 9, y, text, color);
+}
+
+void SatPage::ensureUiFont() {
+    if (ui_font_loaded_) return;
+    ui_font_loaded_ = true;
+    loadDefaultUiFont(ui_font_, 12);
+}
+
+void SatPage::drawBarText(int baseline, const char* text, uint16_t color) {
+    ensureUiFont();
+    if (ui_font_.valid()) {
+        ui_font_.draw(fb_, 2, baseline, text, color);
+    } else {
+        drawText8(2, baseline - 13, text, color);
+    }
+}
+
+std::string SatPage::countdownText(size_t index) const {
+    if (!has_pass_[index]) return "--";
+    const double now = static_cast<double>(std::time(nullptr));
+    if (now >= passes_[index].aos && now <= passes_[index].los) return "now";
+    const int seconds = static_cast<int>(passes_[index].aos - now);
+    char buffer[8];
+    if (seconds >= 3600) {
+        std::snprintf(buffer, sizeof(buffer), "%dh%02d", seconds / 3600,
+                      (seconds % 3600) / 60);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%dm",
+                      (seconds + 59) / 60);
+    }
+    return buffer;
+}
+
 void SatPage::drawRoundedPanel(int x, int y, int w, int h, int radius,
                                uint16_t color, float alpha) {
     if (w <= 0 || h <= 0) return;
@@ -564,32 +626,26 @@ std::string SatPage::tleAge() const {
     return buffer;
 }
 
-std::string SatPage::passSummary(size_t index) const {
-    if (!has_pass_[index]) return "no pass";
-    const double now = static_cast<double>(std::time(nullptr));
-    char when[16];
-    if (now >= passes_[index].aos && now <= passes_[index].los) {
-        std::snprintf(when, sizeof(when), "now");
-    } else {
-        formatIn(passes_[index].aos - now, when, sizeof(when));
-    }
-    char buffer[48];
-    std::snprintf(buffer, sizeof(buffer), "%c%s el%2.0f %s",
-                  sunlit_[index] ? '*' : ' ', when, passes_[index].max_el,
-                  compass(passes_[index].aos_az));
-    return buffer;
-}
-
 void SatPage::render() {
     const int w = fb_.getWidth();
-    const int h = fb_.getHeight();
-    fb_.clear(COLOR_BLACK);
-    fb_.drawRect(1, 1, w - 2, h - 2, COLOR_TEXT_DIM);
-    drawText(6, 4, "SATELLITES", COLOR_YELLOW);
+    fb_.clear(COLOR_BG_DARK);
 
+    // Top status bar, same blue/yellow style as the ADSB list.
+    fb_.fillRect(0, 0, w, kStatusH, COLOR_ADSB_STATUSBAR_BG);
     const std::string age = tleAge();
-    drawText(w - 12 - static_cast<int>(age.size()) * 7, 4, age.c_str(),
-             COLOR_TEXT_DIM);
+    const int count = static_cast<int>(catalog_.satellites.size());
+    char bar[64];
+    if (view_ == View::List) {
+        std::snprintf(bar, sizeof(bar), "SAT:%d  %s  NEXT 24H", count,
+                      age.c_str());
+    } else if (view_ == View::Sky) {
+        std::snprintf(bar, sizeof(bar), "SKY  %d SATS  %s", count,
+                      age.c_str());
+    } else {
+        std::snprintf(bar, sizeof(bar), "TRACK  %s  %s", age.c_str(),
+                      demodName());
+    }
+    drawBarText(13, bar, COLOR_ADSB_STATUSBAR_TEXT);
 
     switch (view_) {
         case View::List: renderList(); break;
@@ -597,70 +653,111 @@ void SatPage::render() {
         case View::Track: renderTrack(); break;
     }
     if (help_) renderHelp();
+
+    // Bottom bar: keys, or the transient TLE status.
+    fb_.fillRect(0, kStatsY, w, kStatsH, COLOR_ADSB_STATUSBAR_BG);
+    char bottom[80];
     if (freq_editing_ && view_ != View::Track) {
-        drawRoundedPanel(6, 136, w - 12, 22, 6, COLOR_DIALOG_BG, 0.92f);
-        char line[40];
-        std::snprintf(line, sizeof(line), "FREQ %s MHz",
-                      freq_input_.empty() ? "_" : (freq_input_ + "_").c_str());
-        drawText(12, 142, line, COLOR_YELLOW);
-        drawText(w - 12 - 17 * 7, 142, "ENTER OK  ESC BACK", COLOR_TEXT_DIM);
+        std::snprintf(bottom, sizeof(bottom), "FREQ %s_ MHz   ENTER ok  ESC back",
+                      freq_input_.c_str());
+    } else if (view_ == View::List) {
+        if (!status_.empty()) {
+            std::snprintf(bottom, sizeof(bottom), "%d SATS  %s", count,
+                          status_.c_str());
+        } else {
+            std::snprintf(bottom, sizeof(bottom),
+                          "ENTER sky   T track   S TLE   H help");
+        }
+    } else if (view_ == View::Sky) {
+        std::snprintf(bottom, sizeof(bottom),
+                      "ENTER list   T track   S TLE   H help");
+    } else if (freq_editing_) {
+        std::snprintf(bottom, sizeof(bottom),
+                      "TYPE MHz   ENTER set   ESC cancel");
+    } else if (track_error_.empty()) {
+        std::snprintf(bottom, sizeof(bottom),
+                      "T stop   D mode   P doppler   H help");
+    } else {
+        std::snprintf(bottom, sizeof(bottom), "%s   T retry   ENTER back",
+                      track_error_.c_str());
     }
+    drawBarText(kStatsY + 13, bottom, COLOR_ADSB_STATUSBAR_TEXT);
+
     fb_.update();
 }
-
 void SatPage::renderList() {
     const int w = fb_.getWidth();
-    const int h = fb_.getHeight();
-    const int visible = (h - kListTop - 16) / kRowHeight;
     const int count = static_cast<int>(catalog_.satellites.size());
 
+    // Column header, drawn with the 8x16 font like the ADSB list.
+    fb_.fillRect(0, kHeaderY, w, kHeaderH, COLOR_BG_DARK);
+    fb_.fillRect(0, kHeaderY + kHeaderH - 1, w, 1, COLOR_GRID);
+    drawText8(2, kHeaderY + 1, "SATELLITE", COLOR_TEXT);
+    drawRight8(201, kHeaderY + 1, "NEXT", COLOR_TEXT);
+    drawRight8(262, kHeaderY + 1, "EL", COLOR_TEXT);
+    drawRight8(316, kHeaderY + 1, "AZ", COLOR_TEXT);
+
     if (count == 0) {
-        drawText(8, kListTop + 6,
-                 status_.empty() ? "no TLE data" : status_.c_str(),
+        drawText(8, 60, status_.empty() ? "no TLE data" : status_.c_str(),
                  COLOR_TEXT_BRIGHT);
-        drawText(8, kListTop + 26, "S: download TLEs over Wi-Fi", COLOR_TEXT_DIM);
-        drawText(6, h - 12, "ESC menu", COLOR_TEXT_DIM);
+        drawText(8, 78, "S: download TLEs over Wi-Fi", COLOR_TEXT_DIM);
         return;
     }
 
     if (selected_ < first_) first_ = selected_;
-    if (selected_ >= first_ + visible) first_ = selected_ - visible + 1;
+    if (selected_ >= first_ + kRows) first_ = selected_ - kRows + 1;
 
-    for (int i = 0; i < visible; ++i) {
+    fb_.fillRect(0, kListY, w, kListH, COLOR_BG_DARK);
+    for (int i = 0; i < kRows; ++i) {
         const int index = first_ + i;
         if (index >= count) break;
-        const int y = kListTop + i * kRowHeight;
+        const int y = kListY + i * kRowHeight;
         const bool sel = index == selected_;
-        if (sel) {
-            fb_.fillRect(2, y - 2, w - 4, kRowHeight - 1, COLOR_SELECTED);
-            drawText(5, y, ">", COLOR_YELLOW);
-        }
+        const bool has = has_pass_[(size_t)index] != 0;
+        if (sel) fb_.fillRect(0, y, w, kRowHeight, COLOR_SELECTED);
+
         std::string name = catalog_.satellites[(size_t)index].name();
-        if (name.size() > 20) {
-            name.resize(18);
+        if (name.size() > 16) {
+            name.resize(14);
             name += "..";
         }
-        drawText(14, y, name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT_BRIGHT);
-        const std::string summary = passSummary((size_t)index);
-        const int sx = w - 10 - static_cast<int>(summary.size()) * 7;
-        drawText(sx, y, summary.c_str(),
-                 has_pass_[(size_t)index] ? COLOR_YELLOW : COLOR_TEXT_DIM);
-    }
+        if (has) {
+            // White plate with black text, like the ADSB callsign column.
+            fb_.fillRect(2, y + 2, static_cast<int>(name.size()) * 9,
+                         FONT_8X16_HEIGHT, COLOR_WHITE);
+            drawText8(2, y + 2, name.c_str(), COLOR_BLACK);
+        } else {
+            drawText8(2, y + 2, name.c_str(), COLOR_TEXT_DIM);
+        }
 
-    char footer[48];
-    if (!status_.empty()) {
-        std::snprintf(footer, sizeof(footer), "%d sats  %s", count,
-                      status_.c_str());
-    } else {
-        std::snprintf(footer, sizeof(footer), "%d sats  T track  H help",
-                      count);
+        if (has && sunlit_[(size_t)index]) {
+            drawText(149, y + 6, "*", COLOR_YELLOW);
+        }
+
+        const std::string when = countdownText((size_t)index);
+        const bool in_pass = has &&
+            std::time(nullptr) >= passes_[(size_t)index].aos &&
+            std::time(nullptr) <= passes_[(size_t)index].los;
+        drawRight8(201, y + 2, when.c_str(),
+                   has ? (in_pass ? COLOR_YELLOW : COLOR_TEXT)
+                       : COLOR_TEXT_DIM);
+
+        char text[8];
+        if (has) {
+            std::snprintf(text, sizeof(text), "%.0f",
+                          passes_[(size_t)index].max_el);
+        } else {
+            std::snprintf(text, sizeof(text), "--");
+        }
+        drawRight8(262, y + 2, text, has ? COLOR_TEXT : COLOR_TEXT_DIM);
+        drawRight8(316, y + 2,
+                   has ? compass(passes_[(size_t)index].aos_az) : "--",
+                   has ? COLOR_TEXT : COLOR_TEXT_DIM);
     }
-    drawText(6, h - 12, footer, COLOR_TEXT_DIM);
+    fb_.fillRect(0, kListY + kListH - 1, w, 1, COLOR_GRID);
 }
-
 void SatPage::renderSky() {
     const int w = fb_.getWidth();
-    const int h = fb_.getHeight();
     const int count = static_cast<int>(catalog_.satellites.size());
     if (count == 0) return;
 
@@ -687,14 +784,17 @@ void SatPage::renderSky() {
     fb_.drawPixel(kPlotCx, kPlotCy + 1, COLOR_TEXT_DIM);
 
     const size_t sel = (size_t)selected_;
-    const std::string name = catalog_.satellites[sel].name();
-    drawText(150, 24, name.c_str(), COLOR_WHITE);
+    std::string name = catalog_.satellites[sel].name();
+    if (name.size() > 18) {
+        name.resize(16);
+        name += "..";
+    }
+    drawText8(150, 22, name.c_str(), COLOR_WHITE);
 
     if (!has_pass_[sel]) {
         drawText(150, 44, "NO PASS IN 24H", COLOR_TEXT_DIM);
         drawText(150, 60, "Try S to update", COLOR_TEXT_DIM);
         drawText(150, 76, "the orbit data (Wi-Fi)", COLOR_TEXT_DIM);
-        drawText(150, h - 12, "T track  ENTER list", COLOR_TEXT_DIM);
         return;
     }
 
@@ -742,19 +842,17 @@ void SatPage::renderSky() {
     formatClock(pass.los, t3, sizeof(t3));
 
     std::snprintf(line, sizeof(line), "AOS %s %s", t1, compass(pass.aos_az));
-    drawText(150, 38, line, COLOR_TEXT_BRIGHT);
+    drawText(150, 40, line, COLOR_TEXT_BRIGHT);
     std::snprintf(line, sizeof(line), "MAX %s el%.0f", t2, pass.max_el);
-    drawText(150, 50, line, COLOR_YELLOW);
+    drawText(150, 52, line, COLOR_YELLOW);
     std::snprintf(line, sizeof(line), "LOS %s %s", t3, compass(pass.los_az));
-    drawText(150, 62, line, COLOR_TEXT_BRIGHT);
+    drawText(150, 64, line, COLOR_TEXT_BRIGHT);
 
     const int dur_min = static_cast<int>(std::lround((pass.los - pass.aos) / 60.0));
     std::snprintf(line, sizeof(line), "DUR %dm  %s", dur_min,
                   sunlit_[sel] ? "VIS" : "DARK");
-    drawText(150, 74, line, COLOR_TEXT_DIM);
+    drawText(150, 76, line, COLOR_TEXT_DIM);
 
-    const double span = std::max(1.0, pass.los - pass.aos);
-    const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
     if (now >= pass.aos && now <= pass.los) {
         double az = 0.0, el = 0.0, range = 0.0;
         if (catalog_.satellites[sel].lookAngles(now, latitude_, longitude_, az,
@@ -762,7 +860,7 @@ void SatPage::renderSky() {
             int x = 0, y = 0;
             skyPoint(az, el, x, y);
             fb_.fillRect(x - 2, y - 2, 5, 5, COLOR_GREEN);
-            fb_.fillRect(x - 1, y - 1, 3, 3, COLOR_BLACK);
+            fb_.fillRect(x - 1, y - 1, 3, 3, COLOR_BG_DARK);
             std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f", az, el);
             drawText(150, 90, line, COLOR_GREEN);
             std::snprintf(line, sizeof(line), "RNG %.0f km", range);
@@ -777,9 +875,11 @@ void SatPage::renderSky() {
 
     // AOS -> LOS timeline, filled up to "now", with the peak marked.
     const int bar_x = 150;
-    const int bar_w = 160;
-    const int bar_y = 120;
+    const int bar_w = w - 12 - bar_x;
+    const int bar_y = 114;
     fb_.fillRect(bar_x, bar_y, bar_w, 3, COLOR_GRID);
+    const double span = std::max(1.0, pass.los - pass.aos);
+    const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
     const int done = static_cast<int>(bar_w * elapsed / span);
     fb_.fillRect(bar_x, bar_y, std::max(0, std::min(bar_w, done)), 3,
                  COLOR_SPECTRUM);
@@ -790,64 +890,62 @@ void SatPage::renderSky() {
     fb_.fillRect(now_x, bar_y - 2, 1, 7, COLOR_WHITE);
     drawText(bar_x, bar_y + 7, "AOS", COLOR_TEXT_DIM);
     drawText(bar_x + bar_w - 3 * 7, bar_y + 7, "LOS", COLOR_TEXT_DIM);
-
-    drawText(150, h - 12, "T track  ENTER list", COLOR_TEXT_DIM);
 }
-
 void SatPage::renderTrack() {
     const int w = fb_.getWidth();
-    const int h = fb_.getHeight();
-    if (catalog_.satellites.empty()) {
-        drawText(8, 40, "no TLE data", COLOR_TEXT_BRIGHT);
-        drawText(6, h - 12, "ENTER list", COLOR_TEXT_DIM);
-        return;
-    }
+    if (catalog_.satellites.empty()) return;
 
     const size_t sel = (size_t)selected_;
-    const std::string name = catalog_.satellites[sel].name();
-    drawText(6, 20, name.c_str(), COLOR_WHITE);
+    std::string name = catalog_.satellites[sel].name();
+    if (name.size() > 18) {
+        name.resize(16);
+        name += "..";
+    }
+    drawText8(6, 22, name.c_str(), COLOR_WHITE);
 
     char line[64];
     char freq[24];
     if (freq_editing_) {
         const char* shown = freq_input_.empty() ? "_" : freq_input_.c_str();
-        drawTextScaled(6, 33, shown, COLOR_YELLOW, 2);
-        drawText(6 + static_cast<int>(std::strlen(shown)) * 14 + 4, 43, "MHz",
+        drawTextScaled(6, 41, shown, COLOR_YELLOW, 2);
+        drawText(6 + static_cast<int>(std::strlen(shown)) * 14 + 4, 49, "MHz",
                  COLOR_TEXT_DIM);
-        drawText(6, 54, "ENTER set  ESC cancel", COLOR_TEXT_DIM);
-    } else {
-        formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
-        drawTextScaled(6, 33, freq, COLOR_SPECTRUM, 2);
-        drawText(6 + static_cast<int>(std::strlen(freq)) * 14 + 4, 43, "MHz",
-                 COLOR_TEXT_DIM);
-    }
-
-    if (nominal_hz_ > 0) {
-        char nominal[24];
-        formatMhz(nominal_hz_, nominal, sizeof(nominal));
-        const long offset = static_cast<long>(applied_hz_) -
-                            static_cast<long>(nominal_hz_);
-        std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", nominal, offset);
-        drawText(6, 64, line, COLOR_TEXT_DIM);
-    } else {
-        drawText(6, 64, "DL ---", COLOR_TEXT_DIM);
-    }
-
-    if (!track_error_.empty()) {
-        drawText(6, 84, track_error_.c_str(), COLOR_RED);
-        if (!freq_editing_) {
-            drawText(6, 98, "T retry  ENTER back", COLOR_TEXT_DIM);
+        drawText(6, 61, "ENTER set   ESC cancel", COLOR_TEXT_DIM);
+        if (nominal_hz_ > 0) {
+            char nominal[24];
+            formatMhz(nominal_hz_, nominal, sizeof(nominal));
+            std::snprintf(line, sizeof(line), "DL %s", nominal);
+            drawText(6, 76, line, COLOR_TEXT_DIM);
         }
     } else {
+        formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
+        drawTextScaled(6, 41, freq, COLOR_SPECTRUM, 2);
+        drawText(6 + static_cast<int>(std::strlen(freq)) * 14 + 4, 49, "MHz",
+                 COLOR_TEXT_DIM);
+        if (nominal_hz_ > 0) {
+            char nominal[24];
+            formatMhz(nominal_hz_, nominal, sizeof(nominal));
+            const long offset = static_cast<long>(applied_hz_) -
+                                static_cast<long>(nominal_hz_);
+            std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", nominal,
+                          offset);
+            drawText(6, 61, line, COLOR_TEXT_DIM);
+        } else {
+            drawText(6, 61, "DL ---", COLOR_TEXT_DIM);
+        }
+    }
+
+    if (!track_error_.empty() && !freq_editing_) {
+        drawText(6, 86, track_error_.c_str(), COLOR_RED);
+    } else if (!freq_editing_) {
         std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
                       last_az_, last_el_, range_km_);
-        drawText(6, 80, line, COLOR_TEXT_BRIGHT);
-        std::snprintf(line, sizeof(line), "RR %+.2f km/s  %s",
-                      range_rate_, above_horizon_ ? "ABOVE HORIZON"
-                                                  : "BELOW HORIZON");
-        drawText(6, 92, line, COLOR_TEXT_DIM);
+        drawText(6, 76, line, COLOR_TEXT_BRIGHT);
+        std::snprintf(line, sizeof(line), "RR %+.2f km/s  %s", range_rate_,
+                      above_horizon_ ? "ABOVE HORIZON" : "BELOW HORIZON");
+        drawText(6, 88, line, COLOR_TEXT_DIM);
 
-        int gain_db = gain_tenths_ / 10;
+        const int gain_db = gain_tenths_ / 10;
         if (gain_tenths_ % 10) {
             std::snprintf(line, sizeof(line), "%s %s G%d.%d V%d%%%s",
                           demodName(), agc_ ? "AGC" : "MAN", gain_db,
@@ -860,20 +958,20 @@ void SatPage::renderTrack() {
                           static_cast<int>(volume_ * 100.0f),
                           audio_ok_ ? "" : " NOAUD");
         }
-        drawText(6, 104, line, COLOR_TEXT_DIM);
+        drawText(6, 100, line, COLOR_TEXT_DIM);
 
         // Signal strength bar.
-        drawText(6, 118, "LVL", COLOR_TEXT_DIM);
+        drawText(6, 112, "LVL", COLOR_TEXT_DIM);
         const int bar_x = 34;
         const int bar_w = 230;
-        fb_.fillRect(bar_x, 118, bar_w, 6, COLOR_GRID);
+        fb_.fillRect(bar_x, 112, bar_w, 6, COLOR_GRID);
         const int level = level_.load();
         const int filled = bar_w * std::max(0, std::min(100, level)) / 100;
         const uint16_t color = level > 70 ? COLOR_GREEN
                                           : (level > 35 ? COLOR_YELLOW
                                                         : COLOR_TEXT_DIM);
-        fb_.fillRect(bar_x, 118, filled, 6, color);
-        if (audio_muted_.load()) drawText(270, 118, "MUTE", COLOR_RED);
+        fb_.fillRect(bar_x, 112, filled, 6, color);
+        if (audio_muted_.load()) drawText(270, 112, "MUTE", COLOR_RED);
 
         // Pass timeline (same as the sky view).
         if (has_pass_[sel]) {
@@ -905,15 +1003,10 @@ void SatPage::renderTrack() {
             } else {
                 std::snprintf(line, sizeof(line), "PASS OVER");
             }
-            drawText(6, 145, line, COLOR_TEXT_BRIGHT);
+            drawText(6, 144, line, COLOR_TEXT_BRIGHT);
         }
     }
-
-    drawText(6, h - 12, freq_editing_ ? "digits / dot  ENTER  ESC"
-                                      : "T stop  D mode  P doppler  H help",
-             COLOR_TEXT_DIM);
 }
-
 void SatPage::renderHelp() {
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
