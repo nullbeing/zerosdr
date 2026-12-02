@@ -919,10 +919,9 @@ void SatPage::renderTrack() {
     char freq[24];
     const bool big_font = ensureFreqFont();
     const char* shown = nullptr;
-    uint16_t big_color = COLOR_SPECTRUM;
+    const uint16_t big_color = COLOR_YELLOW;
     if (freq_editing_) {
         shown = freq_input_.empty() ? "_" : freq_input_.c_str();
-        big_color = COLOR_YELLOW;
     } else {
         formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
         shown = freq;
