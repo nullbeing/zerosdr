@@ -562,6 +562,46 @@ Notes:
   parked: press `L` to lock it out, or `Enter` to skip it for now.
 - The page stops the SDR capture when you leave it, like the spectrum page.
 
+## Satellite passes (SAT)
+
+![Satellite pass list](../../images/sat-page.png)
+
+`Tab` → **SAT** (third row, after DAB+). The page downloads the Celestrak
+*amateur* TLE group over Wi-Fi, caches it in
+`~/.cache/zerosdr/tle/amateur.txt` and refreshes it once a day. Every satellite
+is propagated with the built-in near-Earth SGP4 (Vallado), and the list shows
+the next pass within 24 hours, soonest first: time to AOS, peak elevation and
+the AOS compass point. A `*` marks passes that are sunlit at the peak, i.e.
+visible against a dark sky.
+
+| Key | Action |
+|-----|--------|
+| `↑`/`↓` | Select a satellite |
+| `Enter` | Toggle the list and sky views |
+| `S` | Download fresh TLEs (Wi-Fi) |
+| `H` | Key help |
+| `Tab` / `ESC` | Page menu |
+
+The sky view is a north-up polar plot: the horizon is the rim, the dotted
+rings are 30° and 60° elevation, the cyan line is the pass track, the cyan
+squares are AOS and LOS, the yellow diamond is the peak and the green square
+is where the satellite is right now. The right column lists AOS / MAX / LOS in
+UTC, the pass duration and whether the peak is in sunlight, counts down to
+AOS and draws the AOS→LOS timeline with the peak marked. During a pass it
+adds live azimuth, elevation and range.
+
+![Pass sky view](../../images/sat-sky.png)
+
+- Receive only: the RTL-SDR cannot transmit, and this version does not touch
+  the dongle; Doppler tracking and audio come later.
+- The observer position is the shared one from Settings → POSITION & MAP,
+  the same one ADSB, AIS and APRS use.
+- Offline, the last cached TLE file keeps the page working; the footer shows
+  `update failed (offline)` when the download fails.
+- Only passes at least 10° above the horizon are listed. Orbits with a period
+  of 225 minutes or more (geostationary weather satellites) are outside this
+  near-Earth SGP4 model.
+
 ## Settings
 
 ![Settings page](../../images/settings.png)
@@ -572,7 +612,7 @@ Everything is stored in `~/.config/zerosdr/config.json`.
 | Section | Items |
 |---|---|
 | SYSTEM | Backlight (`←`/`→`) |
-| POSITION & MAP | Latitude / Longitude (`ENTER` edits, ADSB / AIS / APRS share them), map source |
+| POSITION & MAP | Latitude / Longitude (`ENTER` edits, ADSB / AIS / APRS / SAT share them), map source |
 | REGION | APRS frequency preset (China 144.640 / Europe 144.800 / US 144.390) |
 | MENU ITEMS | `ENTER` hides or shows that page in the `Tab` menu |
 | ABOUT | Firmware version |

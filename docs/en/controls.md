@@ -13,9 +13,9 @@
 ### Press `H` first
 
 `Tab` opens a translucent page menu: `←`/`→` (or `Tab`) select a page,
-`↑`/`↓` move between the page row and the second row (RADAR, AIS, APRS,
-Scanner and DAB+), `Enter` opens it, `Esc` closes the menu. The RADAR tile jumps straight
-into the ADSB radar view.
+`↑`/`↓` move between the rows (SDR page row, RADAR / AIS / APRS / FAX /
+Scanner on the second, DAB+ / SAT / Settings on the third), `Enter` opens it,
+`Esc` closes the menu. The RADAR tile jumps straight into the ADSB radar view.
 
 The SDR page has a built-in reference:
 

@@ -99,6 +99,11 @@ set(SOURCES
     src/pages/scanner_page.cpp
     src/pages/dab_page.cpp
     src/pages/settings_page.cpp
+    src/pages/sat_page.cpp
+
+    # Satellite pass prediction (SGP4)
+    src/sat/sgp4.cpp
+    src/sat/catalog.cpp
 
     # Digital radio
     src/dab/dab_channels.cpp
@@ -281,6 +286,17 @@ target_include_directories(decimator_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(decimator_test PRIVATE ${M_LIB})
+
+# Satellite pass prediction (SGP4) reference test (development helper).
+add_executable(sgp4_test
+    tests/sgp4_test.cpp
+    src/sat/sgp4.cpp
+    src/sat/catalog.cpp
+)
+target_include_directories(sgp4_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(sgp4_test PRIVATE ${M_LIB})
 
 # HF weather fax decoder test (development helper).
 add_executable(wefax_decoder_test

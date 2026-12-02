@@ -107,7 +107,7 @@ systemctl --user restart APPLaunch.service
 第一次运行会显示一个简短引导（之后可从 `H` → 设置 → `SHOW GUIDE` 重新打开）：
 
 - `H` 打开按键列表与设置
-- `Tab` 打开页面菜单，选择 SDR、频谱、ADSB、ACARS；第二行是 RADAR、AIS、APRS、FAX 与扫描仪，RADAR 快捷入口直接进入 ADSB 雷达视图
+- `Tab` 打开页面菜单：第一行是 SDR、频谱、RFI、ADSB、ACARS，第二行是 RADAR、AIS、APRS、FAX、扫描仪，第三行是 DAB+、SAT、设置；RADAR 快捷入口直接进入 ADSB 雷达视图
 - `Enter` 在 ADSB 的 雷达 → 详情 → 列表 之间循环
 - `M` 切换 SDR / 雷达配色主题
 - 观测点位置：可以手动输入，也可以在检测到 GPS 时自动读取（gpsd 或串口

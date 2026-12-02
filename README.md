@@ -10,7 +10,7 @@ ZeroSDR is an open source SDR receiver for Linux handhelds and small-screen
 embedded systems. It draws the spectrum and waterfall straight into the
 framebuffer, demodulates FM / NFM / AM / USB / LSB through ALSA, and turns the
 same RTL-SDR into an ADSB, AIS, ACARS, APRS, weather-fax, DAB/DAB+ and RFI
-receiver.
+receiver, and predicts satellite passes with a built-in SGP4.
 
 ![ZeroSDR pages](images/showcase.png)
 
@@ -34,6 +34,8 @@ receiver.
   audio
 - Scanner: sweeps a band or your presets, lists what it hears, parks and plays
   it, with lockouts and hang time
+- Satellites: Celestrak TLEs, a 24 h pass list and a polar sky track with peak,
+  live position and a visible-pass marker (built-in near-Earth SGP4)
 - Page menu with a RADAR shortcut, on-screen key help (`H`), settings (`H` →
   `→`), screenshots and system volume on every page
 
@@ -56,7 +58,7 @@ Plug in an RTL-SDR dongle, press `H` on the SDR page for the key list and
 |---|---|
 | Hardware, install, first run, command line | [docs/en/install.md](docs/en/install.md) |
 | Keys, keymap, frequency memories | [docs/en/controls.md](docs/en/controls.md) |
-| Pages: RFI, ADSB, AIS, ACARS, APRS, spectrum, fax, DAB, scanner | [docs/en/pages.md](docs/en/pages.md) |
+| Pages: RFI, ADSB, AIS, ACARS, APRS, spectrum, fax, DAB, scanner, satellites | [docs/en/pages.md](docs/en/pages.md) |
 | Settings, radar map, bandwidth, zoom | [docs/en/settings.md](docs/en/settings.md) |
 | Troubleshooting | [docs/en/troubleshooting.md](docs/en/troubleshooting.md) |
 | Build and cross-compile | [docs/en/build.md](docs/en/build.md) |

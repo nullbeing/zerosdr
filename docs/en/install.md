@@ -111,8 +111,9 @@ On the first start ZeroSDR shows a short guide (reopen it from
 `H` → settings → `SHOW GUIDE`):
 
 - `H` opens the key list and settings
-- `Tab` opens the page menu (SDR, Spectrum, RFI, ADSB, ACARS, plus
-  RADAR, AIS, APRS, Scanner and DAB+ on the second row)
+- `Tab` opens the page menu (SDR, Spectrum, RFI, ADSB and ACARS on the first
+  row, RADAR, AIS, APRS, FAX and Scanner on the second, DAB+, SAT and Settings
+  on the third)
 - `Enter` cycles the ADSB views (radar → detail → list)
 - `M` toggles the SDR / radar colour theme
 - Observer position: entered by hand, or read from a GPS when one is present

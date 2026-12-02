@@ -552,6 +552,7 @@ void PageManager::openPageMenu() {
     const int fax_index = index_of("FAX");
     const int scanner_index = index_of("Scanner");
     const int dab_index = index_of("DAB+");
+    const int sat_index = index_of("SAT");
     const int settings_index = index_of("Settings");
 
     // Pages the operator hid in Settings > MENU ITEMS.
@@ -590,7 +591,8 @@ void PageManager::openPageMenu() {
     // tracker/capture pages, then whatever is left (DAB+, Settings).
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (i == ais_index || i == aprs_index || i == fax_index ||
-            i == scanner_index || i == dab_index || i == settings_index) {
+            i == scanner_index || i == dab_index || i == sat_index ||
+            i == settings_index) {
             continue;
         }
         add(i, false);
@@ -601,6 +603,7 @@ void PageManager::openPageMenu() {
     add(fax_index, false);
     add(scanner_index, false);
     add(dab_index, false);
+    add(sat_index, false);
     add(settings_index, false);
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (!placed[(size_t)i] && i != dab_index && i != settings_index &&
@@ -824,6 +827,16 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
             fb_.drawLine(x + wave[i][0], y + wave[i][1],
                          x + wave[i + 1][0], y + wave[i + 1][1], color);
         }
+    } else if (std::strcmp(name, "SAT") == 0) {
+        // Satellite: body between two solar panels, antenna on top.
+        fb_.drawRect(x + 7, y + 6, 4, 6, color);
+        fb_.drawRect(x + 1, y + 7, 4, 4, color);
+        fb_.drawRect(x + 13, y + 7, 4, 4, color);
+        fb_.drawLine(x + 5, y + 9, x + 7, y + 9, color);
+        fb_.drawLine(x + 11, y + 9, x + 13, y + 9, color);
+        fb_.drawLine(x + 9, y + 6, x + 9, y + 4, color);
+        fb_.drawLine(x + 9, y + 4, x + 12, y + 1, color);
+        fb_.drawPixel(x + 13, y + 1, color);
     } else if (std::strcmp(name, "Settings") == 0) {
         // Gear: ring with eight teeth.
         drawCircleOutline(x + 9, y + 9, 5, color);

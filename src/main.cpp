@@ -22,6 +22,7 @@
 #include "pages/scanner_page.h"
 #include "pages/dab_page.h"
 #include "pages/settings_page.h"
+#include "pages/sat_page.h"
 #include "app_config.h"
 #include "system_volume.h"
 #include "screenshot.h"
@@ -298,9 +299,10 @@ int main(int argc, char* argv[]) {
         std::make_unique<ScannerPage>(fb, sdr, audio_output, input));
     page_manager.registerPage(std::make_unique<DabPage>(fb, sdr, audio_output,
         [adsb] { adsb->releaseReceiver(); }));
+    page_manager.registerPage(std::make_unique<SatPage>(fb));
     page_manager.registerPage(std::make_unique<SettingsPage>(fb));
 
-    std::cout << "Starting main loop with " << 11 << " pages..." << std::endl;
+    std::cout << "Starting main loop with " << 12 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

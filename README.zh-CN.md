@@ -9,7 +9,7 @@
 ZeroSDR 是一个面向小屏幕嵌入式 Linux 与手持设备的开源 SDR 接收程序。频谱和
 瀑布直接画进 framebuffer，音频（FM / NFM / AM / USB / LSB）通过 ALSA 输出，
 同一根 RTL-SDR 还能当 ADSB、AIS、ACARS、APRS、气象传真、DAB/DAB+ 与 RFI
-接收机用。
+接收机用，还能用内置 SGP4 预测卫星过境。
 
 ![ZeroSDR 页面](images/showcase.png)
 
@@ -27,6 +27,8 @@ ZeroSDR 是一个面向小屏幕嵌入式 Linux 与手持设备的开源 SDR 接
 - 气象传真：频谱与瀑布、SNR 与载波偏移、按起始音自动开图、自动对齐、自动存 PNG
 - DAB / DAB+ 数字广播：Band III 扫描、电台列表与立体声播放
 - 扫描仪：按频段或预设扫描，列出信号并驻留播放，支持锁定与 hang time
+- 卫星：Celestrak TLE、24 小时过境列表与极坐标星空图，标出最高点、实时位置
+  和可见过境（内置近地 SGP4）
 - 页面菜单带 RADAR 快捷入口；任意页面有按键帮助（`H`）、设置（`H` → `→`）、
   截图与系统音量
 
@@ -48,7 +50,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j"$(nproc
 |---|---|
 | 硬件、安装、首次启动、命令行 | [docs/zh-CN/install.md](docs/zh-CN/install.md) |
 | 按键、键位表、频率记忆 | [docs/zh-CN/controls.md](docs/zh-CN/controls.md) |
-| 页面：RFI、ADSB、AIS、ACARS、APRS、频谱、传真、DAB、扫描仪 | [docs/zh-CN/pages.md](docs/zh-CN/pages.md) |
+| 页面：RFI、ADSB、AIS、ACARS、APRS、频谱、传真、DAB、扫描仪、卫星 | [docs/zh-CN/pages.md](docs/zh-CN/pages.md) |
 | 设置、雷达地图、带宽、缩放 | [docs/zh-CN/settings.md](docs/zh-CN/settings.md) |
 | 常见问题 | [docs/zh-CN/troubleshooting.md](docs/zh-CN/troubleshooting.md) |
 | 编译与交叉编译 | [docs/zh-CN/build.md](docs/zh-CN/build.md) |
