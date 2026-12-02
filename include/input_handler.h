@@ -58,6 +58,11 @@ public:
     // Get hold duration in milliseconds for navigation keys (0 if not held)
     int getHoldDuration(AppKeyCode key);
 
+    // True while the given navigation key is still pressed.
+    bool isHeld(AppKeyCode key) const {
+        return key_is_held && last_nav_key == key;
+    }
+
     // Get the hold duration of the last released key
     int getLastReleasedHoldDuration(AppKeyCode key);
 

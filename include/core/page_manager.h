@@ -109,6 +109,7 @@ private:
     // Hold-to-repeat for UP/DOWN, so long lists and menus scroll on every
     // page without each page implementing its own timer.
     AppKeyCode repeat_key_ = APPKEY_NONE;
+    struct timeval repeat_since_ {};
     int repeat_next_ms_ = 0;
     float menu_scroll_anim_ = 0.0f;
     std::vector<uint16_t> page_menu_snapshot_;
