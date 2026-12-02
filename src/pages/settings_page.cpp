@@ -6,16 +6,44 @@
 #include "system_volume.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <sstream>
 
 namespace {
 
 constexpr const char* kBacklightPath = "/sys/class/backlight/backlight/brightness";
 constexpr const char* kBacklightMaxPath = "/sys/class/backlight/backlight/max_brightness";
+
+struct MapProvider {
+    const char* key;
+    const char* label;
+};
+
+constexpr MapProvider kMapProviders[] = {
+    {"esri_dark", "Esri Dark"},
+    {"esri_imagery", "Esri Sat"},
+    {"osm", "OpenStreetMap"},
+    {"amap", "AMap"},
+};
+constexpr int kMapProviderCount =
+    static_cast<int>(sizeof(kMapProviders) / sizeof(kMapProviders[0]));
+
+struct AprsRegion {
+    const char* label;
+    uint32_t frequency_hz;
+};
+
+constexpr AprsRegion kAprsRegions[] = {
+    {"China 144.640", 144640000u},
+    {"Europe 144.800", 144800000u},
+    {"US 144.390", 144390000u},
+};
+constexpr int kAprsRegionCount =
+    static_cast<int>(sizeof(kAprsRegions) / sizeof(kAprsRegions[0]));
 
 int readNumber(const char* path, int fallback) {
     std::ifstream in(path);
@@ -27,6 +55,20 @@ int readNumber(const char* path, int fallback) {
 void writeNumber(const char* path, int value) {
     std::ofstream out(path);
     if (out) out << value;
+}
+
+int nearestAprsRegion(uint32_t frequency_hz) {
+    for (int i = 0; i < kAprsRegionCount; ++i) {
+        if (kAprsRegions[i].frequency_hz == frequency_hz) return i;
+    }
+    return 0;
+}
+
+int indexOfProvider(const std::string& key) {
+    for (int i = 0; i < kMapProviderCount; ++i) {
+        if (key == kMapProviders[i].key) return i;
+    }
+    return 0;
 }
 
 }  // namespace
@@ -49,19 +91,25 @@ bool SettingsPage::init() {
 void SettingsPage::cleanup() {}
 
 void SettingsPage::onEnter() {
+    loadConfig();
     volume_percent_ = systemVolumeRefresh();
     backlight_ = backlightValue();
     selected_ = 0;
+    editing_ = false;
     buildItems();
     dirty_ = true;
     render();
 }
 
-void SettingsPage::onExit() { saveConfig(); }
+void SettingsPage::onExit() {
+    if (editing_) commitEdit();
+    saveConfig();
+}
 
 void SettingsPage::loadConfig() {
     hidden_.clear();
-    const auto& data = AppConfig::instance().data();
+    auto& data = AppConfig::instance().data();
+
     const auto menu = data.find("menu");
     if (menu != data.end() && menu->is_object()) {
         const auto list = menu->find("hidden");
@@ -71,27 +119,63 @@ void SettingsPage::loadConfig() {
             }
         }
     }
+
+    const auto adsb = data.find("adsb");
+    if (adsb != data.end() && adsb->is_object()) {
+        latitude_ = adsb->value("observer_latitude", latitude_);
+        longitude_ = adsb->value("observer_longitude", longitude_);
+    }
+
+    const auto map = data.find("map");
+    if (map != data.end() && map->is_object()) {
+        map_provider_ = indexOfProvider(map->value("provider", "esri_dark"));
+        map_enabled_ = map->value("enabled", true);
+        map_dim_ = map->value("dim", 0.0);
+    }
+
+    const auto aprs = data.find("aprs");
+    if (aprs != data.end() && aprs->is_object()) {
+        aprs_region_ = nearestAprsRegion(aprs->value("frequency", 144640000u));
+    }
 }
 
 void SettingsPage::saveConfig() {
     auto& config = AppConfig::instance();
     auto& data = config.data();
+
     if (!data.contains("menu") || !data["menu"].is_object()) {
         data["menu"] = nlohmann::json::object();
     }
     data["menu"]["hidden"] = hidden_;
-    if (volume_percent_ >= 0) {
-        if (!data.contains("system") || !data["system"].is_object()) {
-            data["system"] = nlohmann::json::object();
-        }
-        data["system"]["volume"] = volume_percent_;
+
+    if (!data.contains("system") || !data["system"].is_object()) {
+        data["system"] = nlohmann::json::object();
     }
-    if (backlight_ >= 0) {
-        if (!data.contains("system") || !data["system"].is_object()) {
-            data["system"] = nlohmann::json::object();
-        }
-        data["system"]["backlight"] = backlight_;
+    if (volume_percent_ >= 0) data["system"]["volume"] = volume_percent_;
+    if (backlight_ >= 0) data["system"]["backlight"] = backlight_;
+
+    if (!data.contains("adsb") || !data["adsb"].is_object()) {
+        data["adsb"] = nlohmann::json::object();
     }
+    data["adsb"]["observer_latitude"] = latitude_;
+    data["adsb"]["observer_longitude"] = longitude_;
+    // Only force manual positioning when the operator actually typed a
+    // coordinate here.
+    data["adsb"]["manual_override"] =
+        location_edited_ || data["adsb"].value("manual_override", false);
+
+    if (!data.contains("map") || !data["map"].is_object()) {
+        data["map"] = nlohmann::json::object();
+    }
+    data["map"]["provider"] = kMapProviders[map_provider_].key;
+    data["map"]["enabled"] = map_enabled_;
+    data["map"]["dim"] = map_dim_;
+
+    if (!data.contains("aprs") || !data["aprs"].is_object()) {
+        data["aprs"] = nlohmann::json::object();
+    }
+    data["aprs"]["frequency"] = kAprsRegions[aprs_region_].frequency_hz;
+
     config.save();
 }
 
@@ -118,36 +202,52 @@ void SettingsPage::applyVolume(int percent) {
     percent = std::clamp(percent, 0, 100);
     if (systemVolumeStep(percent - volume_percent_) < 0) return;
     volume_percent_ = percent;
+    saveConfig();
 }
 
 void SettingsPage::applyBacklight(int value) {
-    // Re-read first: the launcher or the idle timer may have changed it.
     const int current = backlightValue();
     if (current >= 0) backlight_ = current;
     const int max = backlightMax();
     value = std::clamp(value, 0, max);
     writeNumber(kBacklightPath, value);
     backlight_ = value;
+    saveConfig();
 }
 
 void SettingsPage::buildItems() {
     items_.clear();
-    Item volume;
-    volume.kind = Kind::Volume;
-    volume.name = "Volume";
-    items_.push_back(volume);
+    const auto header = [&](const char* name) {
+        Item item;
+        item.kind = Kind::Info;
+        item.name = name;
+        item.header = true;
+        items_.push_back(item);
+    };
+    const auto row = [&](Kind kind, const char* name) {
+        Item item;
+        item.kind = kind;
+        item.name = name;
+        items_.push_back(item);
+    };
 
-    Item backlight;
-    backlight.kind = Kind::Backlight;
-    backlight.name = "Backlight";
-    items_.push_back(backlight);
+    header("SYSTEM");
+    row(Kind::Volume, "Volume");
+    row(Kind::Backlight, "Backlight");
 
-    Item menu_header;
-    menu_header.kind = Kind::Info;
-    menu_header.name = "MENU ITEMS";
-    menu_header.header = true;
-    items_.push_back(menu_header);
+    header("LOCATION");
+    row(Kind::Latitude, "Latitude");
+    row(Kind::Longitude, "Longitude");
 
+    header("MAP");
+    row(Kind::MapProvider, "Source");
+    row(Kind::MapEnabled, "Background");
+    row(Kind::MapDim, "Darken");
+
+    header("REGION");
+    row(Kind::AprsRegion, "APRS frequency");
+
+    header("MENU ITEMS");
     const auto& pages = menuPages();
     for (size_t i = 0; i < pages.size(); ++i) {
         Item item;
@@ -157,16 +257,44 @@ void SettingsPage::buildItems() {
         items_.push_back(item);
     }
 
-    Item info;
-    info.kind = Kind::Info;
-    info.name = "About";
-    items_.push_back(info);
+    header("ABOUT");
+    row(Kind::Info, "Version");
+}
+
+void SettingsPage::beginEdit(Kind kind) {
+    char buffer[32];
+    const double value = (kind == Kind::Latitude) ? latitude_ : longitude_;
+    std::snprintf(buffer, sizeof(buffer), "%.4f", value);
+    edit_buffer_ = buffer;
+    edit_kind_ = kind;
+    editing_ = true;
+    dirty_ = true;
+}
+
+void SettingsPage::commitEdit() {
+    editing_ = false;
+    if (edit_buffer_.empty()) {
+        dirty_ = true;
+        return;
+    }
+    char* end = nullptr;
+    const double value = std::strtod(edit_buffer_.c_str(), &end);
+    if (end != nullptr && *end == '\0' && std::isfinite(value)) {
+        if (edit_kind_ == Kind::Latitude) {
+            latitude_ = std::clamp(value, -90.0, 90.0);
+        } else {
+            longitude_ = std::clamp(value, -180.0, 180.0);
+        }
+        location_edited_ = true;
+        saveConfig();
+    }
+    dirty_ = true;
 }
 
 void SettingsPage::update(float delta_time) {
     if (!dirty_) return;
     render_accum_ += delta_time;
-    if (render_accum_ < 0.1f) return;
+    if (render_accum_ < 0.08f) return;
     render_accum_ = 0.0f;
     dirty_ = false;
     render();
@@ -193,10 +321,11 @@ void SettingsPage::drawText(int x, int y, const char* text, uint16_t color) {
     }
 }
 
-const char* SettingsPage::backTarget() {
-    if (!back_armed_) return nullptr;
-    back_armed_ = false;
-    return "SDR";
+int SettingsPage::drawValue(int y, const char* text, uint16_t color) {
+    const int w = static_cast<int>(std::strlen(text)) * (FONT_6X8_WIDTH + 1) - 1;
+    const int x = fb_.getWidth() - 10 - w;
+    drawText(x, y, text, color);
+    return x;
 }
 
 void SettingsPage::render() {
@@ -204,8 +333,8 @@ void SettingsPage::render() {
     const int h = fb_.getHeight();
     fb_.clear(COLOR_BG_DARK);
 
+    // Header bar.
     fb_.fillRect(0, 0, w, 20, COLOR_STATUSBAR);
-    // Title with the 8x16 face, the rest with the small face.
     {
         int cursor = 8;
         const char* title = "SETTINGS";
@@ -221,13 +350,12 @@ void SettingsPage::render() {
             cursor += FONT_8X16_WIDTH + 1;
         }
     }
-    drawText(w - 68, 7, "ESC BACK", COLOR_TEXT_DIM);
+    drawValue(6, ZEROSDR_VERSION, COLOR_TEXT_DIM);
 
     const int top = 24;
     const int row_h = 13;
-    const int visible = (h - top - 6) / row_h;
+    const int visible = (h - top - 4) / row_h;
 
-    // Keep the selection inside the window.
     int first = 0;
     if (selected_ >= visible) first = selected_ - visible + 1;
 
@@ -238,15 +366,19 @@ void SettingsPage::render() {
         const int y = top + i * row_h;
 
         if (item.header) {
-            drawText(10, y, item.name.c_str(), COLOR_SPECTRUM);
+            drawText(8, y, item.name.c_str(), COLOR_SPECTRUM);
+            fb_.fillRect(8, y + FONT_6X8_HEIGHT, w - 16, 1, COLOR_GRID);
             continue;
         }
 
         const bool sel = index == selected_;
-        if (sel) fb_.fillRect(4, y - 2, w - 8, row_h - 1, COLOR_SELECTED);
+        if (sel) {
+            fb_.fillRect(4, y - 3, w - 8, row_h - 1, COLOR_SELECTED);
+            fb_.fillRect(4, y - 3, 2, row_h - 1, COLOR_SPECTRUM);
+        }
         drawText(10, y, item.name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT);
 
-        char value[32] = "";
+        char value[40] = "";
         switch (item.kind) {
             case Kind::Volume:
                 if (volume_percent_ >= 0) {
@@ -257,10 +389,32 @@ void SettingsPage::render() {
                 break;
             case Kind::Backlight:
                 if (backlight_ >= 0) {
-                    std::snprintf(value, sizeof(value), "%d", backlight_);
+                    std::snprintf(value, sizeof(value), "%d/%d", backlight_,
+                                  backlightMax());
                 } else {
                     std::snprintf(value, sizeof(value), "n/a");
                 }
+                break;
+            case Kind::Latitude:
+                std::snprintf(value, sizeof(value), "%.4f", latitude_);
+                break;
+            case Kind::Longitude:
+                std::snprintf(value, sizeof(value), "%.4f", longitude_);
+                break;
+            case Kind::MapProvider:
+                std::snprintf(value, sizeof(value), "%s",
+                              kMapProviders[map_provider_].label);
+                break;
+            case Kind::MapEnabled:
+                std::snprintf(value, sizeof(value), "%s",
+                              map_enabled_ ? "on" : "off");
+                break;
+            case Kind::MapDim:
+                std::snprintf(value, sizeof(value), "%.2f", map_dim_);
+                break;
+            case Kind::AprsRegion:
+                std::snprintf(value, sizeof(value), "%s",
+                              kAprsRegions[aprs_region_].label);
                 break;
             case Kind::PageVisibility:
                 std::snprintf(value, sizeof(value), "%s",
@@ -271,18 +425,79 @@ void SettingsPage::render() {
                 break;
         }
         if (value[0]) {
-            const int text_w = static_cast<int>(std::strlen(value)) * 7;
-            drawText(w - 12 - text_w, y,
-                     value, item.kind == Kind::PageVisibility && isHidden(item.name)
-                                ? COLOR_TEXT_DIM
-                                : (sel ? COLOR_WHITE : COLOR_TEXT_BRIGHT));
+            uint16_t color = sel ? COLOR_WHITE : COLOR_TEXT_BRIGHT;
+            if (item.kind == Kind::PageVisibility && isHidden(item.name)) {
+                color = COLOR_TEXT_DIM;
+            }
+            drawValue(y, value, color);
         }
+    }
+
+    // Numeric editor for the observer position.
+    if (editing_) {
+        const int box_w = 210;
+        const int box_h = 54;
+        const int bx = (w - box_w) / 2;
+        const int by = (h - box_h) / 2;
+        fb_.fillRect(bx, by, box_w, box_h, COLOR_STATUSBAR);
+        fb_.drawRect(bx, by, box_w, box_h, COLOR_SPECTRUM);
+        const char* label = (edit_kind_ == Kind::Latitude)
+                                ? "LATITUDE  (-90 .. 90)"
+                                : "LONGITUDE  (-180 .. 180)";
+        drawText(bx + 8, by + 8, label, COLOR_TEXT_DIM);
+        drawText(bx + 8, by + 24, edit_buffer_.c_str(), COLOR_WHITE);
+        const int cursor_x = bx + 8 +
+            static_cast<int>(edit_buffer_.size()) * (FONT_6X8_WIDTH + 1);
+        fb_.fillRect(cursor_x, by + 24, 6, FONT_6X8_HEIGHT, COLOR_SPECTRUM);
+        drawText(bx + 8, by + 38, "ENTER OK   ESC CANCEL", COLOR_TEXT_DIM);
     }
 
     fb_.update();
 }
 
+const char* SettingsPage::backTarget() {
+    if (!back_armed_) return nullptr;
+    back_armed_ = false;
+    return "SDR";
+}
+
 bool SettingsPage::handleInput(AppKeyCode key) {
+    if (editing_) {
+        if (key == APPKEY_ESC) {
+            editing_ = false;
+            dirty_ = true;
+            return true;
+        }
+        if (key == APPKEY_ENTER) {
+            commitEdit();
+            return true;
+        }
+        if (key == APPKEY_BACKSPACE) {
+            if (!edit_buffer_.empty()) edit_buffer_.pop_back();
+            dirty_ = true;
+            return true;
+        }
+        if (key >= APPKEY_0 && key <= APPKEY_9) {
+            if (edit_buffer_.size() < 10) {
+                edit_buffer_ += static_cast<char>('0' + key - APPKEY_0);
+            }
+            dirty_ = true;
+            return true;
+        }
+        if (key == APPKEY_DOT && edit_buffer_.find('.') == std::string::npos) {
+            edit_buffer_ += '.';
+            dirty_ = true;
+            return true;
+        }
+        if (key == APPKEY_MINUS && edit_buffer_.find('-') == std::string::npos &&
+            edit_buffer_.find_first_not_of("0.") == std::string::npos) {
+            edit_buffer_.insert(edit_buffer_.begin(), '-');
+            dirty_ = true;
+            return true;
+        }
+        return true;
+    }
+
     const int count = static_cast<int>(items_.size());
     if (count == 0) return false;
 
@@ -309,27 +524,78 @@ bool SettingsPage::handleInput(AppKeyCode key) {
         case APPKEY_RIGHT: {
             const int dir = (key == APPKEY_RIGHT) ? 1 : -1;
             const Item& item = items_[selected_];
-            if (item.kind == Kind::Volume) {
-                applyVolume((volume_percent_ < 0 ? 0 : volume_percent_) + dir * 5);
-                dirty_ = true;
-            } else if (item.kind == Kind::Backlight) {
-                const int step = std::max(1, backlightMax() / 20);
-                applyBacklight((backlight_ < 0 ? 0 : backlight_) + dir * step);
-                dirty_ = true;
+            switch (item.kind) {
+                case Kind::Volume:
+                    applyVolume((volume_percent_ < 0 ? 0 : volume_percent_) + dir * 5);
+                    break;
+                case Kind::Backlight: {
+                    const int step = std::max(1, backlightMax() / 20);
+                    applyBacklight((backlight_ < 0 ? 0 : backlight_) + dir * step);
+                    break;
+                }
+                case Kind::MapProvider:
+                    map_provider_ = (map_provider_ + dir + kMapProviderCount) %
+                                    kMapProviderCount;
+                    saveConfig();
+                    break;
+                case Kind::MapEnabled:
+                    map_enabled_ = !map_enabled_;
+                    saveConfig();
+                    break;
+                case Kind::MapDim:
+                    map_dim_ = std::clamp(map_dim_ + dir * 0.05, 0.0, 1.0);
+                    saveConfig();
+                    break;
+                case Kind::AprsRegion:
+                    aprs_region_ = (aprs_region_ + dir + kAprsRegionCount) %
+                                   kAprsRegionCount;
+                    saveConfig();
+                    break;
+                default:
+                    break;
             }
+            dirty_ = true;
             return true;
         }
         case APPKEY_ENTER: {
             const Item& item = items_[selected_];
-            if (item.kind == Kind::PageVisibility) {
-                toggleHidden(item.name);
-                dirty_ = true;
+            switch (item.kind) {
+                case Kind::Latitude:
+                case Kind::Longitude:
+                    beginEdit(item.kind);
+                    break;
+                case Kind::PageVisibility:
+                    toggleHidden(item.name);
+                    dirty_ = true;
+                    break;
+                case Kind::MapProvider:
+                    map_provider_ = (map_provider_ + 1) % kMapProviderCount;
+                    saveConfig();
+                    dirty_ = true;
+                    break;
+                case Kind::MapEnabled:
+                    map_enabled_ = !map_enabled_;
+                    saveConfig();
+                    dirty_ = true;
+                    break;
+                case Kind::MapDim:
+                    map_dim_ = map_dim_ > 0.5 ? 0.0 : 0.9;
+                    saveConfig();
+                    dirty_ = true;
+                    break;
+                case Kind::AprsRegion:
+                    aprs_region_ = (aprs_region_ + 1) % kAprsRegionCount;
+                    saveConfig();
+                    dirty_ = true;
+                    break;
+                default:
+                    break;
             }
             return true;
         }
         case APPKEY_ESC:
             back_armed_ = true;
-            return false;  // let the page manager use it as "back"
+            return false;
         default:
             return false;
     }

@@ -368,15 +368,19 @@ Band III（174–240 MHz）国际段加中国/韩国偏移块，共 92 个 block
 
 ![设置页](../../images/settings.png)
 
-`Tab` → **Settings**（第三行）。所有不针对单个接收页面的系统选项都在这里，
+`Tab` → **Settings**（最后一个格子）。所有不针对单个接收页面的选项都在这里，
 保存在 `~/.config/zerosdr/config.json`。
 
-| 项目 | 操作 |
+| 分区 | 项目 |
 |---|---|
-| Volume | `←`/`→` 每次 5%，立即生效到系统音量 |
-| Backlight | `←`/`→` 调节背光，写入 `/sys/class/backlight` |
+| SYSTEM | 音量（`←`/`→`，5% 步进）、背光（`←`/`→`） |
+| LOCATION | 纬度 / 经度，`ENTER` 打开数字编辑框；ADSB / AIS / APRS 共用这个坐标 |
+| MAP | 地图源（Esri Dark / Esri Sat / OpenStreetMap / 高德）、背景开关、压暗 0.00–1.00 |
+| REGION | APRS 频率预设（中国 144.640 / 欧洲 144.800 / 美国 144.390） |
 | MENU ITEMS | `ENTER` 隐藏或显示该页面，只影响 `Tab` 菜单 |
+| ABOUT | 固件版本 |
 
+- 隐藏列表存在 `menu.hidden`；隐藏后后续图标顺位前移填补空位，仍保持一行五个；
+  **设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
 - 这里保存的音量会在 zeroSDR 启动 3 秒后恢复（避开启动器登录时把音量拉满）；
-- 隐藏列表存在 `menu.hidden`；隐藏后后续图标顺位前移填补空位，仍保持一行五个；**设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
 - `ESC` 返回 SDR 页。
