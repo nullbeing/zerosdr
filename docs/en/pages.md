@@ -577,7 +577,6 @@ receiver page lives here and is stored in `~/.config/zerosdr/config.json`.
 
 - The volume saved here is restored when zeroSDR starts (three seconds in, so
   a launcher that raises the sink at login cannot win).
-- Hidden pages are listed under `menu.hidden`; their tile becomes an empty
-  slot so the five-per-row grid never reflows. **Settings itself can never be
+- Hidden pages are listed under `menu.hidden`; **Settings itself can never be
   hidden**, and the RADAR shortcut disappears together with ADSB.
 - `ESC` returns to the SDR page.

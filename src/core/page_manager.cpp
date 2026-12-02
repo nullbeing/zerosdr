@@ -549,11 +549,8 @@ void PageManager::openPageMenu() {
 
     std::vector<bool> placed(pages_.size(), false);
     const auto add = [&](int page_index, bool shortcut, int row) {
-        if (page_index < 0) return;
-        // Hidden pages keep their slot: the grid stays at five tiles per row
-        // and the operator sees the gap instead of a reflowed menu.
-        page_menu_entries_.push_back(
-            {page_index, shortcut, row, is_hidden(page_index)});
+        if (page_index < 0 || is_hidden(page_index)) return;
+        page_menu_entries_.push_back({page_index, shortcut, row});
         if (!shortcut) placed[(size_t)page_index] = true;
     };
 
@@ -580,21 +577,27 @@ void PageManager::openPageMenu() {
         }
     }
 
+    // Drop empty rows (a row can be empty when its pages are all hidden) and
+    // renumber so the two-row viewport never shows a blank band.
+    {
+        int remap[8];
+        int next_row = 0;
+        for (int r = 0; r < 8; ++r) {
+            bool used = false;
+            for (const auto& entry : page_menu_entries_) used |= entry.row == r;
+            remap[r] = used ? next_row++ : -1;
+        }
+        for (auto& entry : page_menu_entries_) {
+            entry.row = std::max(0, remap[std::min(7, entry.row)]);
+        }
+    }
+
     page_menu_selection_ = 0;
     for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
         if (!page_menu_entries_[i].radar_shortcut &&
-            !page_menu_entries_[i].hidden &&
             page_menu_entries_[i].page_index == (int)current_page_index_) {
             page_menu_selection_ = i;
             break;
-        }
-    }
-    if (page_menu_entries_[page_menu_selection_].hidden) {
-        for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
-            if (!page_menu_entries_[i].hidden) {
-                page_menu_selection_ = i;
-                break;
-            }
         }
     }
     menu_scroll_ = 0;
@@ -642,9 +645,7 @@ void PageManager::handlePageMenuInput(AppKeyCode key) {
     const auto row_entries = [&](int row) {
         std::vector<size_t> indices;
         for (size_t i = 0; i < count; ++i) {
-            if (page_menu_entries_[i].row == row && !page_menu_entries_[i].hidden) {
-                indices.push_back(i);
-            }
+            if (page_menu_entries_[i].row == row) indices.push_back(i);
         }
         return indices;
     };
@@ -918,7 +919,6 @@ void PageManager::drawPageMenu() {
     const int viewport_top = py + 6;
     for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
         const int row = page_menu_entries_[i].row;
-        if (page_menu_entries_[i].hidden) continue;
         if (row < menu_scroll_ - 1 || row > menu_scroll_ + kVisibleRows) continue;
         const int x = row_x0[std::min(7, row)] + column[i] * (tile_w + kGap);
         const float offset =
