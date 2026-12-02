@@ -31,6 +31,7 @@ constexpr int kRows = 6;
 constexpr int kPlotCx = 76;
 constexpr int kPlotCy = 88;
 constexpr int kPlotRadius = 52;
+constexpr uint16_t kSkyGrid = 0x9CF3;  // light grey sky grid, not pure white
 
 const char* compass(double az) {
     static const char* const names[] = {"N",  "NNE", "NE", "ENE", "E",  "ESE",
@@ -780,20 +781,20 @@ void SatPage::renderSky() {
             const double rad = a * kPi / 180.0;
             const int x = kPlotCx + static_cast<int>(std::lround(std::sin(rad) * r));
             const int y = kPlotCy - static_cast<int>(std::lround(std::cos(rad) * r));
-            fb_.drawPixel(x, y, COLOR_WHITE);
+            fb_.drawPixel(x, y, kSkyGrid);
         }
     }
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 * 2 - 8, "30", COLOR_WHITE);
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 - 8, "60", COLOR_WHITE);
-    drawText(kPlotCx - 2, kPlotCy - kPlotRadius - 10, "N", COLOR_WHITE);
-    drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", COLOR_WHITE);
-    drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", COLOR_WHITE);
-    drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", COLOR_WHITE);
-    fb_.drawPixel(kPlotCx, kPlotCy, COLOR_WHITE);
-    fb_.drawPixel(kPlotCx - 1, kPlotCy, COLOR_WHITE);
-    fb_.drawPixel(kPlotCx + 1, kPlotCy, COLOR_WHITE);
-    fb_.drawPixel(kPlotCx, kPlotCy - 1, COLOR_WHITE);
-    fb_.drawPixel(kPlotCx, kPlotCy + 1, COLOR_WHITE);
+    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 * 2 - 8, "30", kSkyGrid);
+    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 - 8, "60", kSkyGrid);
+    drawText(kPlotCx - 2, kPlotCy - kPlotRadius - 10, "N", kSkyGrid);
+    drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", kSkyGrid);
+    drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", kSkyGrid);
+    drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", kSkyGrid);
+    fb_.drawPixel(kPlotCx, kPlotCy, kSkyGrid);
+    fb_.drawPixel(kPlotCx - 1, kPlotCy, kSkyGrid);
+    fb_.drawPixel(kPlotCx + 1, kPlotCy, kSkyGrid);
+    fb_.drawPixel(kPlotCx, kPlotCy - 1, kSkyGrid);
+    fb_.drawPixel(kPlotCx, kPlotCy + 1, kSkyGrid);
 
     const size_t sel = (size_t)selected_;
     std::string name = catalog_.satellites[sel].name();
