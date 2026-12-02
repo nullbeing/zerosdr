@@ -721,14 +721,8 @@ void SatPage::renderList() {
             name.resize(14);
             name += "..";
         }
-        if (has) {
-            // White plate with black text, like the ADSB callsign column.
-            fb_.fillRect(2, y + 2, static_cast<int>(name.size()) * 9,
-                         FONT_8X16_HEIGHT, COLOR_WHITE);
-            drawText8(2, y + 2, name.c_str(), COLOR_BLACK);
-        } else {
-            drawText8(2, y + 2, name.c_str(), COLOR_TEXT_DIM);
-        }
+        drawText8(2, y + 2, name.c_str(),
+                  sel ? COLOR_WHITE : (has ? COLOR_TEXT : COLOR_TEXT_DIM));
 
         if (has && sunlit_[(size_t)index]) {
             drawText(149, y + 6, "*", COLOR_YELLOW);
