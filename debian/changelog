@@ -1,3 +1,19 @@
+zerosdr (0.5.10) trixie; urgency=medium
+
+  * Settings page: system backlight, observer latitude/longitude with a
+    numeric editor, map source, APRS frequency preset and per-page menu
+    visibility, in the same visual style as the SDR page
+  * Page menu: three rows of five tiles with a two-row scrolling viewport;
+    hidden pages flow up to fill their slot; a gear tile opens Settings
+  * A short ESC on any page opens the page menu (it first closes help,
+    detail views and editors); hold ESC for two seconds to quit
+  * Hold UP/DOWN to repeat on every page and in the menu (8/s, speeding up
+    to 16/s)
+  * Weather fax: saved files carry the tuned frequency in the name
+  * Help overlay reworked into an aligned key table
+
+ -- Weiming Feng <bestedwin@gmail.com>  Wed, 02 Dec 2026 12:10:00 +0800
+
 zerosdr (0.5.9) trixie; urgency=medium
 
   * SDR: sample-rate presets now include 48 / 96 / 192 / 384 / 768 kHz for
