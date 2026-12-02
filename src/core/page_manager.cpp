@@ -548,47 +548,36 @@ void PageManager::openPageMenu() {
     };
 
     std::vector<bool> placed(pages_.size(), false);
-    const auto add = [&](int page_index, bool shortcut, int row) {
+
+    // One continuous flow of tiles: hidden pages simply drop out and every
+    // following tile moves up into their place, across row boundaries too.
+    const auto add = [&](int page_index, bool shortcut) {
         if (page_index < 0 || is_hidden(page_index)) return;
+        const int row = static_cast<int>(page_menu_entries_.size()) / 5;
         page_menu_entries_.push_back({page_index, shortcut, row});
         if (!shortcut) placed[(size_t)page_index] = true;
     };
 
-    // First row: the pages that are not trackers. Second row: the radar
-    // shortcut followed by the tracker/capture pages, as before. The third
-    // row holds whatever is left (DAB+ and Settings today).
+    // Radio pages in registration order, then the radar shortcut, then the
+    // tracker/capture pages, then whatever is left (DAB+, Settings).
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (i == ais_index || i == aprs_index || i == fax_index ||
             i == scanner_index || i == dab_index || i == settings_index) {
             continue;
         }
-        add(i, false, 0);
+        add(i, false);
     }
-    if (adsb_index >= 0) add(adsb_index, true, 1);
-    add(ais_index, false, 1);
-    add(aprs_index, false, 1);
-    add(fax_index, false, 1);
-    add(scanner_index, false, 1);
-    add(dab_index, false, 2);
-    add(settings_index, false, 2);
+    add(adsb_index, true);
+    add(ais_index, false);
+    add(aprs_index, false);
+    add(fax_index, false);
+    add(scanner_index, false);
+    add(dab_index, false);
+    add(settings_index, false);
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
-        if (!placed[(size_t)i] && i != dab_index && i != settings_index) {
-            add(i, false, 2);
-        }
-    }
-
-    // Drop empty rows (a row can be empty when its pages are all hidden) and
-    // renumber so the two-row viewport never shows a blank band.
-    {
-        int remap[8];
-        int next_row = 0;
-        for (int r = 0; r < 8; ++r) {
-            bool used = false;
-            for (const auto& entry : page_menu_entries_) used |= entry.row == r;
-            remap[r] = used ? next_row++ : -1;
-        }
-        for (auto& entry : page_menu_entries_) {
-            entry.row = std::max(0, remap[std::min(7, entry.row)]);
+        if (!placed[(size_t)i] && i != dab_index && i != settings_index &&
+            i != adsb_index) {
+            add(i, false);
         }
     }
 
