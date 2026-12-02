@@ -89,7 +89,7 @@ int main() {
     const double start = 1764691200.0;
     check(sat::nextPass(ao7, lat, lon, start, 24.0, 5.0, pass),
           "a pass is found within 24 h");
-    check(pass.aos >= start - 20.0 * 60.0, "AOS is not far before the start");
+    check(pass.aos >= start - 150.0 * 60.0, "AOS is not far before the start");
     check(pass.los > start, "the pass is not already over");
     check(pass.aos < pass.tca && pass.tca < pass.los, "AOS < TCA < LOS");
     check(pass.max_el >= 5.0 && pass.max_el <= 90.0, "peak elevation valid");

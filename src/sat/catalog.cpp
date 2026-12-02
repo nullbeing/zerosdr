@@ -100,9 +100,10 @@ bool loadCatalog(const std::string& group, bool allow_fetch, Catalog& out,
 bool nextPass(const Satellite& satellite, double lat, double lon, double start,
               double hours, double min_el, Pass& out) {
     constexpr double step = 60.0;
-    // Start twenty minutes early so a pass that is already in progress keeps
-    // its real AOS and peak instead of being cut at the current time.
-    constexpr double warmup = 20.0 * 60.0;
+    // Start well before "now" so a pass that is already in progress keeps its
+    // real AOS and peak instead of being cut at the current time. MEO birds
+    // such as GreenCube can stay up for more than an hour.
+    constexpr double warmup = 150.0 * 60.0;
     const double scan_from = start - warmup;
     const int steps = static_cast<int>((hours * 3600.0 + warmup) / step);
 
