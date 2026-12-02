@@ -566,14 +566,13 @@ Notes:
 
 ![Settings page](../../images/settings.png)
 
-`Tab` → **Settings** (last tile). Everything that is not tied to a single
-receiver page lives here and is stored in `~/.config/zerosdr/config.json`.
+`Tab` → **Settings** (last tile), drawn in the same style as the SDR page.
+Everything is stored in `~/.config/zerosdr/config.json`.
 
 | Section | Items |
 |---|---|
-| SYSTEM | Volume (`←`/`→`, 5 % steps), Backlight (`←`/`→`) |
-| LOCATION | Latitude / Longitude — `ENTER` opens a numeric editor, ADSB / AIS / APRS use the value |
-| MAP | Source (Esri Dark / Esri Sat / OpenStreetMap / AMap), Darken 0.00–1.00 |
+| SYSTEM | Backlight (`←`/`→`) |
+| POSITION & MAP | Latitude / Longitude (`ENTER` edits, ADSB / AIS / APRS share them), map source |
 | REGION | APRS frequency preset (China 144.640 / Europe 144.800 / US 144.390) |
 | MENU ITEMS | `ENTER` hides or shows that page in the `Tab` menu |
 | ABOUT | Firmware version |
@@ -581,6 +580,5 @@ receiver page lives here and is stored in `~/.config/zerosdr/config.json`.
 - Hidden pages are listed under `menu.hidden`; the remaining tiles flow up to
   fill the gap, five per row. **Settings itself can never be hidden**, and the
   RADAR shortcut disappears together with ADSB.
-- The volume saved here is restored when zeroSDR starts (three seconds in, so
-  a launcher that raises the sink at login cannot win).
+- The map background is always on; only its source can change.
 - `ESC` returns to the SDR page.

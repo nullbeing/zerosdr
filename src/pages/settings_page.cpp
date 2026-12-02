@@ -97,6 +97,11 @@ void SettingsPage::onEnter() {
     selected_ = 0;
     editing_ = false;
     buildItems();
+    while (selected_ < static_cast<int>(items_.size()) &&
+           items_[selected_].header) {
+        ++selected_;
+    }
+    if (selected_ >= static_cast<int>(items_.size())) selected_ = 0;
     dirty_ = true;
     render();
 }
@@ -130,7 +135,6 @@ void SettingsPage::loadConfig() {
     if (map != data.end() && map->is_object()) {
         map_provider_ = indexOfProvider(map->value("provider", "esri_dark"));
         map_enabled_ = true;
-        map_dim_ = map->value("dim", 0.0);
     }
 
     const auto aprs = data.find("aprs");
@@ -169,7 +173,6 @@ void SettingsPage::saveConfig() {
     }
     data["map"]["provider"] = kMapProviders[map_provider_].key;
     data["map"]["enabled"] = true;  // the background is always available
-    data["map"]["dim"] = map_dim_;
 
     if (!data.contains("aprs") || !data["aprs"].is_object()) {
         data["aprs"] = nlohmann::json::object();
@@ -232,16 +235,12 @@ void SettingsPage::buildItems() {
     };
 
     header("SYSTEM");
-    row(Kind::Volume, "Volume");
     row(Kind::Backlight, "Backlight");
 
-    header("LOCATION");
+    header("POSITION & MAP");
     row(Kind::Latitude, "Latitude");
     row(Kind::Longitude, "Longitude");
-
-    header("MAP");
-    row(Kind::MapProvider, "Source");
-    row(Kind::MapDim, "Darken");
+    row(Kind::MapProvider, "Map source");
 
     header("REGION");
     row(Kind::AprsRegion, "APRS frequency");
@@ -391,45 +390,21 @@ void SettingsPage::drawIcon(Kind kind, int x, int y, uint16_t color) {
 void SettingsPage::render() {
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
-    fb_.clear(COLOR_BG_DARK);
 
-    // Header bar.
-    fb_.fillRect(0, 0, w, 20, COLOR_STATUSBAR);
-    {
-        int cursor = 8;
-        const char* title = "SETTINGS";
-        for (const char* p = title; *p; ++p) {
-            const uint8_t* glyph = font8x16[*p - 0x20];
-            for (int row = 0; row < FONT_8X16_HEIGHT; ++row) {
-                for (int col = 0; col < FONT_8X16_WIDTH; ++col) {
-                    if (glyph[row] & (0x80 >> col)) {
-                        fb_.drawPixel(cursor + col, 2 + row, COLOR_SPECTRUM);
-                    }
-                }
-            }
-            cursor += FONT_8X16_WIDTH + 1;
-        }
-    }
-    drawValue(6, ZEROSDR_VERSION, COLOR_TEXT_DIM);
+    // Same visual language as the SDR page: black, thin frame, yellow title,
+    // spectrum-coloured section labels, inverse highlight on the selection.
+    fb_.clear(COLOR_BLACK);
+    fb_.drawRect(1, 1, w - 2, h - 2, COLOR_TEXT_DIM);
+    drawText(6, 4, "SETTINGS", COLOR_YELLOW);
+    drawValue(4, ZEROSDR_VERSION, COLOR_TEXT_DIM);
 
-    const int top = 24;
-    const int row_h = 14;
-    const int visible = (h - top - 2) / row_h;
+    const int top = 22;
+    const int row_h = 13;
+    const int visible = (h - top - 4) / row_h;
 
     int first = 0;
     if (selected_ >= visible) first = selected_ - visible + 1;
 
-    // One colour per section so the page is not a single shade of blue.
-    const auto section_colour = [](const std::string& name) -> uint16_t {
-        if (name == "SYSTEM") return 0x4D5F;      // sky blue
-        if (name == "LOCATION") return 0x4E88;    // green
-        if (name == "MAP") return 0xFD20;         // amber
-        if (name == "REGION") return 0xB81F;      // violet
-        if (name == "MENU ITEMS") return 0x3ED1;  // teal
-        return 0x8410;                            // grey (ABOUT)
-    };
-
-    uint16_t section = COLOR_SPECTRUM;
     for (int i = 0; i < visible; ++i) {
         const int index = first + i;
         if (index >= static_cast<int>(items_.size())) break;
@@ -437,32 +412,19 @@ void SettingsPage::render() {
         const int y = top + i * row_h;
 
         if (item.header) {
-            section = section_colour(item.name);
-            fb_.fillRect(0, y - 3, w, row_h - 1, 0x18C3);
-            fb_.fillRect(0, y - 3, 4, row_h - 1, section);
-            drawText(12, y, item.name.c_str(), section);
+            drawText(6, y, item.name.c_str(), COLOR_SPECTRUM);
             continue;
         }
 
         const bool sel = index == selected_;
         if (sel) {
-            fb_.fillRect(2, y - 3, w - 4, row_h - 1, COLOR_SELECTED);
-            fb_.fillRect(2, y - 3, 3, row_h - 1, section);
-        } else if (index % 2 == 0) {
-            fb_.fillRect(0, y - 3, w, row_h - 1, 0x0861);
+            fb_.fillRect(2, y - 2, w - 4, row_h - 1, COLOR_SELECTED);
+            drawText(5, y, ">", COLOR_YELLOW);
         }
-        drawIcon(item.kind, 8, y, sel ? COLOR_WHITE : section);
-        drawText(20, y, item.name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT);
+        drawText(14, y, item.name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT_BRIGHT);
 
         char value[40] = "";
         switch (item.kind) {
-            case Kind::Volume:
-                if (volume_percent_ >= 0) {
-                    std::snprintf(value, sizeof(value), "%d%%", volume_percent_);
-                } else {
-                    std::snprintf(value, sizeof(value), "n/a");
-                }
-                break;
             case Kind::Backlight:
                 if (backlight_ >= 0) {
                     std::snprintf(value, sizeof(value), "%d/%d", backlight_,
@@ -481,9 +443,6 @@ void SettingsPage::render() {
                 std::snprintf(value, sizeof(value), "%s",
                               kMapProviders[map_provider_].label);
                 break;
-            case Kind::MapDim:
-                std::snprintf(value, sizeof(value), "%.2f", map_dim_);
-                break;
             case Kind::AprsRegion:
                 std::snprintf(value, sizeof(value), "%s",
                               kAprsRegions[aprs_region_].label);
@@ -495,26 +454,20 @@ void SettingsPage::render() {
             case Kind::Info:
                 std::snprintf(value, sizeof(value), "%s", ZEROSDR_VERSION);
                 break;
+            case Kind::Volume:
+            case Kind::MapEnabled:
+            case Kind::MapDim:
+                break;
         }
         if (value[0]) {
-            uint16_t color = sel ? COLOR_WHITE : COLOR_TEXT_BRIGHT;
+            uint16_t color = sel ? COLOR_WHITE : COLOR_YELLOW;
             if (item.kind == Kind::PageVisibility && isHidden(item.name)) {
                 color = COLOR_TEXT_DIM;
             }
             drawValue(y, value, color);
         }
-        if (item.kind == Kind::Volume && volume_percent_ >= 0) {
-            drawBar(20, y + 10, w - 30, volume_percent_ / 100.0f,
-                    volume_percent_ >= 85 ? 0xF800
-                    : volume_percent_ >= 60 ? 0xFD20
-                                            : section);
-        } else if (item.kind == Kind::Backlight && backlight_ >= 0) {
-            drawBar(20, y + 10, w - 30,
-                    static_cast<float>(backlight_) / backlightMax(), section);
-        } else if (item.kind == Kind::MapDim) {
-            drawBar(20, y + 10, w - 30, static_cast<float>(map_dim_), section);
-        }
     }
+
 
     // Numeric editor for the observer position.
     if (editing_) {
@@ -522,16 +475,16 @@ void SettingsPage::render() {
         const int box_h = 54;
         const int bx = (w - box_w) / 2;
         const int by = (h - box_h) / 2;
-        fb_.fillRect(bx, by, box_w, box_h, COLOR_STATUSBAR);
-        fb_.drawRect(bx, by, box_w, box_h, COLOR_SPECTRUM);
+        fb_.fillRect(bx, by, box_w, box_h, COLOR_BLACK);
+        fb_.drawRect(bx, by, box_w, box_h, COLOR_TEXT_DIM);
         const char* label = (edit_kind_ == Kind::Latitude)
                                 ? "LATITUDE  (-90 .. 90)"
                                 : "LONGITUDE  (-180 .. 180)";
         drawText(bx + 8, by + 8, label, COLOR_TEXT_DIM);
-        drawText(bx + 8, by + 24, edit_buffer_.c_str(), COLOR_WHITE);
+        drawText(bx + 8, by + 22, edit_buffer_.c_str(), COLOR_YELLOW);
         const int cursor_x = bx + 8 +
             static_cast<int>(edit_buffer_.size()) * (FONT_6X8_WIDTH + 1);
-        fb_.fillRect(cursor_x, by + 24, 6, FONT_6X8_HEIGHT, COLOR_SPECTRUM);
+        fb_.fillRect(cursor_x, by + 22, 6, FONT_6X8_HEIGHT, COLOR_YELLOW);
         drawText(bx + 8, by + 38, "ENTER OK   ESC CANCEL", COLOR_TEXT_DIM);
     }
 
@@ -608,9 +561,6 @@ bool SettingsPage::handleInput(AppKeyCode key) {
             const int dir = (key == APPKEY_RIGHT) ? 1 : -1;
             const Item& item = items_[selected_];
             switch (item.kind) {
-                case Kind::Volume:
-                    applyVolume((volume_percent_ < 0 ? 0 : volume_percent_) + dir * 5);
-                    break;
                 case Kind::Backlight: {
                     const int step = std::max(1, backlightMax() / 20);
                     applyBacklight((backlight_ < 0 ? 0 : backlight_) + dir * step);
@@ -619,10 +569,6 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                 case Kind::MapProvider:
                     map_provider_ = (map_provider_ + dir + kMapProviderCount) %
                                     kMapProviderCount;
-                    saveConfig();
-                    break;
-                case Kind::MapDim:
-                    map_dim_ = std::clamp(map_dim_ + dir * 0.05, 0.0, 1.0);
                     saveConfig();
                     break;
                 case Kind::AprsRegion:
@@ -649,11 +595,6 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                     break;
                 case Kind::MapProvider:
                     map_provider_ = (map_provider_ + 1) % kMapProviderCount;
-                    saveConfig();
-                    dirty_ = true;
-                    break;
-                case Kind::MapDim:
-                    map_dim_ = map_dim_ > 0.5 ? 0.0 : 0.9;
                     saveConfig();
                     dirty_ = true;
                     break;
