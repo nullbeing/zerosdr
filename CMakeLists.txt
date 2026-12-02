@@ -104,6 +104,7 @@ set(SOURCES
     # Satellite pass prediction (SGP4)
     src/sat/sgp4.cpp
     src/sat/catalog.cpp
+    src/sat/frequencies.cpp
 
     # Digital radio
     src/dab/dab_channels.cpp
@@ -292,6 +293,7 @@ add_executable(sgp4_test
     tests/sgp4_test.cpp
     src/sat/sgp4.cpp
     src/sat/catalog.cpp
+    src/sat/frequencies.cpp
 )
 target_include_directories(sgp4_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include

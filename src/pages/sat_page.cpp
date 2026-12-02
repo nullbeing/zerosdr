@@ -3,17 +3,22 @@
 
 #include "app_config.h"
 #include "font.h"
+#include "sat/frequencies.h"
+#include "system_volume.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <iostream>
 #include <string>
-#include <thread>
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+constexpr double kLightSpeed = 299792458.0;
+constexpr uint32_t kTrackSampleRate = 1024000;
 constexpr int kRowHeight = 12;
 constexpr int kListTop = 20;
 constexpr int kPlotCx = 78;
@@ -46,6 +51,17 @@ void formatIn(double seconds, char* buffer, size_t size) {
     else std::snprintf(buffer, size, "%ds", total % 60);
 }
 
+// "145.80012 MHz" without trailing zeros.
+void formatMhz(uint32_t hz, char* buffer, size_t size) {
+    std::snprintf(buffer, size, "%u.%06u", hz / 1000000u, hz % 1000000u);
+    char* dot = std::strchr(buffer, '.');
+    if (dot != nullptr) {
+        char* end = buffer + std::strlen(buffer) - 1;
+        while (end > dot && *end == '0') *--end = '\0';
+        if (end == dot) *++end = '\0';
+    }
+}
+
 // Azimuth/elevation in degrees -> pixel on the polar plot (north up).
 void skyPoint(double az, double el, int& x, int& y) {
     el = std::max(0.0, std::min(90.0, el));
@@ -57,11 +73,12 @@ void skyPoint(double az, double el, int& x, int& y) {
 
 }  // namespace
 
-SatPage::SatPage(Framebuffer& fb) : fb_(fb) {}
+SatPage::SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio)
+    : fb_(fb), sdr_(sdr), audio_(audio), demod_(kTrackSampleRate) {}
 
 bool SatPage::init() { return true; }
 
-void SatPage::cleanup() {}
+void SatPage::cleanup() { stopTracking(); }
 
 void SatPage::loadConfig() {
     const auto& data = AppConfig::instance().data();
@@ -70,6 +87,53 @@ void SatPage::loadConfig() {
         latitude_ = adsb->value("observer_latitude", latitude_);
         longitude_ = adsb->value("observer_longitude", longitude_);
     }
+    loadSatConfig();
+}
+
+void SatPage::loadSatConfig() {
+    const auto& data = AppConfig::instance().data();
+    const auto sat = data.find("sat");
+    if (sat == data.end() || !sat->is_object()) return;
+    doppler_ = sat->value("doppler", doppler_);
+    demod_mode_ = sat->value("mode", demod_mode_);
+    agc_ = sat->value("agc", agc_);
+    gain_tenths_ = sat->value("gain_tenths", gain_tenths_);
+    audio_agc_ = sat->value("audio_agc", audio_agc_);
+    demod_mode_ = std::max(0, std::min(2, demod_mode_));
+}
+
+void SatPage::saveSatConfig() {
+    auto& data = AppConfig::instance().data();
+    auto& sat = data["sat"];
+    sat["doppler"] = doppler_;
+    sat["mode"] = demod_mode_;
+    sat["agc"] = agc_;
+    sat["gain_tenths"] = gain_tenths_;
+    sat["audio_agc"] = audio_agc_;
+    if (nominal_hz_ > 0 && selected_ >= 0 &&
+        selected_ < static_cast<int>(catalog_.satellites.size())) {
+        sat["frequencies"][std::to_string(catalog_.satellites[(size_t)selected_].norad())] =
+            nominal_hz_;
+    }
+    AppConfig::instance().save();
+}
+
+bool SatPage::savedFrequency(uint32_t& hz) const {
+    if (selected_ < 0 || selected_ >= static_cast<int>(catalog_.satellites.size())) {
+        return false;
+    }
+    const auto& data = AppConfig::instance().data();
+    const auto sat = data.find("sat");
+    if (sat == data.end() || !sat->is_object()) return false;
+    const auto frequencies = sat->find("frequencies");
+    if (frequencies == sat->end() || !frequencies->is_object()) return false;
+    const auto entry = frequencies->find(
+        std::to_string(catalog_.satellites[(size_t)selected_].norad()));
+    if (entry == frequencies->end() || !entry->is_number()) return false;
+    const long long value = entry->get<long long>();
+    if (value < 20000000LL || value > 1800000000LL) return false;
+    hz = static_cast<uint32_t>(value);
+    return true;
 }
 
 void SatPage::onEnter() {
@@ -77,6 +141,8 @@ void SatPage::onEnter() {
     status_.clear();
     view_ = View::List;
     help_ = false;
+    freq_editing_ = false;
+    freq_input_.clear();
     selected_ = 0;
     first_ = 0;
     refresh(false);
@@ -84,7 +150,11 @@ void SatPage::onEnter() {
     render();
 }
 
-void SatPage::onExit() {}
+void SatPage::onExit() {
+    stopTracking();
+    freq_editing_ = false;
+    freq_input_.clear();
+}
 
 void SatPage::refresh(bool allow_fetch) {
     std::string error;
@@ -122,6 +192,10 @@ void SatPage::startFetch() {
 void SatPage::predictAll() {
     const double now = static_cast<double>(std::time(nullptr));
     const size_t count = catalog_.satellites.size();
+    int selected_norad = -1;
+    if (selected_ >= 0 && selected_ < static_cast<int>(count)) {
+        selected_norad = catalog_.satellites[(size_t)selected_].norad();
+    }
     passes_.assign(count, sat::Pass{});
     has_pass_.assign(count, 0);
     sunlit_.assign(count, 0);
@@ -130,7 +204,10 @@ void SatPage::predictAll() {
                                      now, 24.0, 10.0, passes_[i])
                            ? 1
                            : 0;
-        if (has_pass_[i]) sunlit_[i] = catalog_.satellites[i].sunlit(passes_[i].tca) ? 1 : 0;
+        if (has_pass_[i]) {
+            sunlit_[i] =
+                catalog_.satellites[i].sunlit(passes_[i].tca) ? 1 : 0;
+        }
     }
     // Sort: passes soonest first, satellites without a pass at the end.
     std::vector<size_t> order(count);
@@ -155,7 +232,195 @@ void SatPage::predictAll() {
     passes_ = std::move(sorted_passes);
     has_pass_ = std::move(sorted_has);
     sunlit_ = std::move(sorted_sunlit);
+    // The list is re-sorted by the next AOS; keep the cursor (and the tracked
+    // satellite) on the same NORAD id instead of the same row number.
+    selected_ = 0;
+    if (selected_norad >= 0) {
+        for (size_t i = 0; i < catalog_.satellites.size(); ++i) {
+            if (catalog_.satellites[i].norad() == selected_norad) {
+                selected_ = static_cast<int>(i);
+                break;
+            }
+        }
+    }
     last_predict_ = now;
+}
+
+void SatPage::setNominalFrequency(uint32_t hz) {
+    nominal_hz_ = hz;
+    saveSatConfig();
+}
+
+const char* SatPage::demodName() const {
+    switch (demod_mode_) {
+        case 1: return "USB";
+        case 2: return "AM";
+        default: return "NFM";
+    }
+}
+
+void SatPage::applyDemodSettings() {
+    std::lock_guard<std::mutex> lock(demod_mutex_);
+    demod_.setMode(demod_mode_ == 1 ? AudioDemodulator::MODE_USB
+                                    : (demod_mode_ == 2 ? AudioDemodulator::MODE_AM
+                                                        : AudioDemodulator::MODE_NFM));
+    demod_.setDemodBandwidth(demod_mode_ == 1 ? 2700u
+                                              : (demod_mode_ == 2 ? 10000u : 12500u));
+    demod_.setDeemphasis(demod_mode_ == 0);
+    demod_.setAudioAGC(audio_agc_);
+    demod_.setVolume(volume_);
+    demod_.setSquelch(0.0f);
+}
+
+uint32_t SatPage::dopplerFrequency(double unix_time) const {
+    if (nominal_hz_ == 0) return 0;
+    if (selected_ < 0 || selected_ >= static_cast<int>(catalog_.satellites.size())) {
+        return nominal_hz_;
+    }
+    double az = 0.0, el = 0.0, range0 = 0.0, range1 = 0.0;
+    const auto& sat = catalog_.satellites[(size_t)selected_];
+    double az1 = 0.0, el1 = 0.0;
+    if (!sat.lookAngles(unix_time, latitude_, longitude_, az, el, range0) ||
+        !sat.lookAngles(unix_time + 2.0, latitude_, longitude_, az1, el1,
+                        range1)) {
+        return nominal_hz_;
+    }
+    const double rate_km_s = (range1 - range0) / 2.0;  // + = receding
+    const double shifted =
+        static_cast<double>(nominal_hz_) *
+        (1.0 - rate_km_s * 1000.0 / kLightSpeed);
+    if (!(shifted > 1000000.0)) return nominal_hz_;
+    return static_cast<uint32_t>(std::llround(shifted));
+}
+
+void SatPage::startTracking() {
+    if (tracking_) return;
+    if (catalog_.satellites.empty()) return;
+    track_error_.clear();
+
+    uint32_t hz = 0;
+    if (!savedFrequency(hz)) {
+        sat::Downlink downlink;
+        if (!sat::lookupDownlink(catalog_.satellites[(size_t)selected_].name(),
+                                 downlink)) {
+            freq_editing_ = true;
+            start_after_edit_ = true;
+            freq_input_.clear();
+            track_error_ = "NO DOWNLINK KNOWN - TYPE MHz";
+            view_ = View::Track;
+            return;
+        }
+        hz = downlink.hz;
+        demod_mode_ = downlink.usb ? 1 : 0;
+        nominal_hz_ = hz;
+        saveSatConfig();  // remember the table value for this satellite
+    }
+    nominal_hz_ = hz;
+
+    // Take the dongle from the SDR page or readsb and open our own capture.
+    if (sdr_.isCapturing()) sdr_.stopCapture();
+    sdr_.close();
+    std::system("pkill -9 readsb 2>/dev/null");
+    usleep(400000);
+
+    if (!sdr_.init(0)) {
+        track_error_ = "RTL-SDR NOT AVAILABLE";
+        view_ = View::Track;
+        return;
+    }
+    sdr_.setSampleRate(kTrackSampleRate);
+    applied_hz_ = dopplerFrequency(static_cast<double>(std::time(nullptr)));
+    if (applied_hz_ == 0) applied_hz_ = nominal_hz_;
+    sdr_.setFrequency(applied_hz_);
+    sdr_.setAGCMode(agc_);
+    if (!agc_) sdr_.setGain(gain_tenths_);
+
+    if (!sdr_.startCapture()) {
+        track_error_ = "CANNOT START CAPTURE";
+        sdr_.close();
+        view_ = View::Track;
+        return;
+    }
+    sdr_.flushBuffer();
+
+    // Re-open the PCM so a stream left idle by the SDR page starts clean.
+    audio_ok_ = true;
+    if (audio_.isOpen()) audio_.close(false);
+    if (!audio_.init("default", 48000, 1)) audio_ok_ = false;
+    const int percent = systemVolumeRefresh();
+    if (percent >= 0) volume_ = static_cast<float>(percent) / 100.0f;
+
+    demod_.setSampleRate(kTrackSampleRate);
+    applyDemodSettings();
+    audio_muted_.store(false);
+    level_.store(0);
+
+    track_running_.store(true);
+    track_thread_ = std::thread(&SatPage::trackAudioLoop, this);
+    tracking_ = true;
+    view_ = View::Track;
+    last_doppler_ = static_cast<double>(std::time(nullptr));
+    std::cout << "SatPage: tracking " << catalog_.satellites[(size_t)selected_].name()
+              << " at " << nominal_hz_ / 1000 << " kHz (" << demodName() << ")"
+              << std::endl;
+}
+
+void SatPage::stopTracking() {
+    if (!track_running_.exchange(false)) {
+        tracking_ = false;
+        return;
+    }
+    if (track_thread_.joinable()) track_thread_.join();
+    if (sdr_.isCapturing()) sdr_.stopCapture();
+    sdr_.close();
+    tracking_ = false;
+    level_.store(0);
+    std::cout << "SatPage: tracking stopped" << std::endl;
+}
+
+void SatPage::trackAudioLoop() {
+    std::vector<uint8_t> iq_samples;
+    std::vector<int16_t> pcm_samples;
+    const size_t chunk_samples = kTrackSampleRate / 20;  // ~25 ms
+
+    while (track_running_.load()) {
+        if (!sdr_.getLatestSamples(iq_samples, chunk_samples)) {
+            usleep(2000);
+            continue;
+        }
+
+        // Signal level for the UI: RMS of the first few thousand samples.
+        const size_t iq_count = iq_samples.size() / 2;
+        const size_t probe = std::min<size_t>(4096, iq_count);
+        if (probe > 0) {
+            double sum = 0.0;
+            for (size_t i = 0; i < probe; ++i) {
+                const double i_val = static_cast<int>(iq_samples[i * 2]) - 128;
+                const double q_val = static_cast<int>(iq_samples[i * 2 + 1]) - 128;
+                sum += i_val * i_val + q_val * q_val;
+            }
+            const double rms = std::sqrt(sum / (2.0 * probe)) / 128.0;
+            const int pct = std::max(0, std::min(100, static_cast<int>(rms * 140.0)));
+            level_.store((level_.load() * 3 + pct) / 4);
+        }
+
+        if (audio_muted_.load() || !audio_.isOpen()) continue;
+
+        {
+            std::lock_guard<std::mutex> lock(demod_mutex_);
+            demod_.demodulate(iq_samples, pcm_samples);
+        }
+        if (!pcm_samples.empty()) audio_.write(pcm_samples);
+    }
+}
+
+void SatPage::onVolumeChanged(int percent) {
+    if (percent < 0) return;
+    volume_ = static_cast<float>(percent) / 100.0f;
+    if (tracking_) {
+        std::lock_guard<std::mutex> lock(demod_mutex_);
+        demod_.setVolume(volume_);
+    }
 }
 
 void SatPage::update(float delta_time) {
@@ -178,13 +443,42 @@ void SatPage::update(float delta_time) {
         status_.clear();
         status_until_ = 0.0;
     }
-    // Re-predict every five minutes so the "in Xm" column stays current.
     if (last_predict_ > 0 && now - last_predict_ > 300.0) {
         predictAll();
     }
+
+    if (tracking_) {
+        // Follow the Doppler shift once a second, in small steps so the
+        // tuner does not click more than necessary.
+        if (doppler_ && now - last_doppler_ >= 1.0) {
+            last_doppler_ = now;
+            const uint32_t target = dopplerFrequency(now);
+            if (target > 0) {
+                const int64_t diff = static_cast<int64_t>(target) -
+                                     static_cast<int64_t>(applied_hz_);
+                if (std::llabs(diff) >= 40) {
+                    if (sdr_.setFrequency(target)) applied_hz_ = target;
+                }
+            }
+        }
+        if (selected_ >= 0 && selected_ < static_cast<int>(catalog_.satellites.size())) {
+            double az = 0.0, el = 0.0, range = 0.0;
+            if (catalog_.satellites[(size_t)selected_].lookAngles(
+                    now, latitude_, longitude_, az, el, range)) {
+                range_km_ = range;
+                last_az_ = az;
+                last_el_ = el;
+                above_horizon_ = el > 0.0;
+            }
+            double az1 = 0.0, el1 = 0.0, range1 = 0.0;
+            if (catalog_.satellites[(size_t)selected_].lookAngles(
+                    now + 2.0, latitude_, longitude_, az1, el1, range1)) {
+                range_rate_ = (range1 - range) / 2.0;
+            }
+        }
+    }
+
     (void)delta_time;
-    // Repaint every frame: like the other pages this also keeps the console
-    // cursor out of the picture and the countdown live.
     render();
 }
 
@@ -205,6 +499,28 @@ void SatPage::drawText(int x, int y, const char* text, uint16_t color) {
             }
         }
         cursor += FONT_6X8_WIDTH + 1;
+    }
+}
+
+void SatPage::drawTextScaled(int x, int y, const char* text, uint16_t color,
+                             int scale) {
+    int cursor = x;
+    for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        if (c < 0x20 || c > 0x7e) {
+            cursor += (FONT_6X8_WIDTH + 1) * scale;
+            continue;
+        }
+        const uint8_t* glyph = font6x8[c - 0x20];
+        for (int row = 0; row < FONT_6X8_HEIGHT; ++row) {
+            for (int col = 0; col < FONT_6X8_WIDTH; ++col) {
+                if (glyph[row] & (0x80 >> col)) {
+                    fb_.fillRect(cursor + col * scale, y + row * scale, scale,
+                                 scale, color);
+                }
+            }
+        }
+        cursor += (FONT_6X8_WIDTH + 1) * scale;
     }
 }
 
@@ -268,12 +584,20 @@ void SatPage::render() {
     drawText(w - 12 - static_cast<int>(age.size()) * 7, 4, age.c_str(),
              COLOR_TEXT_DIM);
 
-    if (view_ == View::List) {
-        renderList();
-    } else {
-        renderSky();
+    switch (view_) {
+        case View::List: renderList(); break;
+        case View::Sky: renderSky(); break;
+        case View::Track: renderTrack(); break;
     }
     if (help_) renderHelp();
+    if (freq_editing_ && view_ != View::Track) {
+        drawRoundedPanel(6, 136, w - 12, 22, 6, COLOR_DIALOG_BG, 0.92f);
+        char line[40];
+        std::snprintf(line, sizeof(line), "FREQ %s MHz",
+                      freq_input_.empty() ? "_" : (freq_input_ + "_").c_str());
+        drawText(12, 142, line, COLOR_YELLOW);
+        drawText(w - 12 - 17 * 7, 142, "ENTER OK  ESC BACK", COLOR_TEXT_DIM);
+    }
     fb_.update();
 }
 
@@ -321,7 +645,8 @@ void SatPage::renderList() {
         std::snprintf(footer, sizeof(footer), "%d sats  %s", count,
                       status_.c_str());
     } else {
-        std::snprintf(footer, sizeof(footer), "%d sats  H help  S update", count);
+        std::snprintf(footer, sizeof(footer), "%d sats  T track  H help",
+                      count);
     }
     drawText(6, h - 12, footer, COLOR_TEXT_DIM);
 }
@@ -348,7 +673,6 @@ void SatPage::renderSky() {
     drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", COLOR_TEXT_DIM);
     drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", COLOR_TEXT_DIM);
     drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", COLOR_TEXT_DIM);
-    // Observer at the zenith of the plot.
     fb_.drawPixel(kPlotCx, kPlotCy, COLOR_TEXT_DIM);
     fb_.drawPixel(kPlotCx - 1, kPlotCy, COLOR_TEXT_DIM);
     fb_.drawPixel(kPlotCx + 1, kPlotCy, COLOR_TEXT_DIM);
@@ -363,7 +687,7 @@ void SatPage::renderSky() {
         drawText(150, 44, "NO PASS IN 24H", COLOR_TEXT_DIM);
         drawText(150, 60, "Try S to update", COLOR_TEXT_DIM);
         drawText(150, 76, "the orbit data (Wi-Fi)", COLOR_TEXT_DIM);
-        drawText(150, h - 12, "ENTER list  H help", COLOR_TEXT_DIM);
+        drawText(150, h - 12, "T track  ENTER list", COLOR_TEXT_DIM);
         return;
     }
 
@@ -395,7 +719,6 @@ void SatPage::renderSky() {
     skyPoint(pass.los_az, 0.0, lx, ly);
     fb_.fillRect(ax - 1, ay - 1, 3, 3, COLOR_CYAN);
     fb_.fillRect(lx - 1, ly - 1, 3, 3, COLOR_CYAN);
-    // Peak: a small diamond in yellow.
     fb_.drawPixel(tx, ty - 2, COLOR_YELLOW);
     fb_.drawPixel(tx - 1, ty - 1, COLOR_YELLOW);
     fb_.drawPixel(tx + 1, ty - 1, COLOR_YELLOW);
@@ -461,7 +784,127 @@ void SatPage::renderSky() {
     drawText(bar_x, bar_y + 7, "AOS", COLOR_TEXT_DIM);
     drawText(bar_x + bar_w - 3 * 7, bar_y + 7, "LOS", COLOR_TEXT_DIM);
 
-    drawText(150, h - 12, "ENTER list  H help", COLOR_TEXT_DIM);
+    drawText(150, h - 12, "T track  ENTER list", COLOR_TEXT_DIM);
+}
+
+void SatPage::renderTrack() {
+    const int w = fb_.getWidth();
+    const int h = fb_.getHeight();
+    if (catalog_.satellites.empty()) {
+        drawText(8, 40, "no TLE data", COLOR_TEXT_BRIGHT);
+        drawText(6, h - 12, "ENTER list", COLOR_TEXT_DIM);
+        return;
+    }
+
+    const size_t sel = (size_t)selected_;
+    const std::string name = catalog_.satellites[sel].name();
+    drawText(6, 20, name.c_str(), COLOR_WHITE);
+
+    char line[64];
+    char freq[24];
+    if (freq_editing_) {
+        const char* shown = freq_input_.empty() ? "_" : freq_input_.c_str();
+        drawTextScaled(6, 33, shown, COLOR_YELLOW, 2);
+        drawText(6 + static_cast<int>(std::strlen(shown)) * 14 + 4, 43, "MHz",
+                 COLOR_TEXT_DIM);
+        drawText(6, 54, "ENTER set  ESC cancel", COLOR_TEXT_DIM);
+    } else {
+        formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
+        drawTextScaled(6, 33, freq, COLOR_SPECTRUM, 2);
+        drawText(6 + static_cast<int>(std::strlen(freq)) * 14 + 4, 43, "MHz",
+                 COLOR_TEXT_DIM);
+    }
+
+    if (nominal_hz_ > 0) {
+        char nominal[24];
+        formatMhz(nominal_hz_, nominal, sizeof(nominal));
+        const long offset = static_cast<long>(applied_hz_) -
+                            static_cast<long>(nominal_hz_);
+        std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", nominal, offset);
+        drawText(6, 64, line, COLOR_TEXT_DIM);
+    } else {
+        drawText(6, 64, "DL ---", COLOR_TEXT_DIM);
+    }
+
+    if (!track_error_.empty()) {
+        drawText(6, 84, track_error_.c_str(), COLOR_RED);
+        if (!freq_editing_) {
+            drawText(6, 98, "T retry  ENTER back", COLOR_TEXT_DIM);
+        }
+    } else {
+        std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
+                      last_az_, last_el_, range_km_);
+        drawText(6, 80, line, COLOR_TEXT_BRIGHT);
+        std::snprintf(line, sizeof(line), "RR %+.2f km/s  %s",
+                      range_rate_, above_horizon_ ? "ABOVE HORIZON"
+                                                  : "BELOW HORIZON");
+        drawText(6, 92, line, COLOR_TEXT_DIM);
+
+        int gain_db = gain_tenths_ / 10;
+        if (gain_tenths_ % 10) {
+            std::snprintf(line, sizeof(line), "%s %s G%d.%d V%d%%%s",
+                          demodName(), agc_ ? "AGC" : "MAN", gain_db,
+                          gain_tenths_ % 10,
+                          static_cast<int>(volume_ * 100.0f),
+                          audio_ok_ ? "" : " NOAUD");
+        } else {
+            std::snprintf(line, sizeof(line), "%s %s G%d V%d%%%s", demodName(),
+                          agc_ ? "AGC" : "MAN", gain_db,
+                          static_cast<int>(volume_ * 100.0f),
+                          audio_ok_ ? "" : " NOAUD");
+        }
+        drawText(6, 104, line, COLOR_TEXT_DIM);
+
+        // Signal strength bar.
+        drawText(6, 118, "LVL", COLOR_TEXT_DIM);
+        const int bar_x = 34;
+        const int bar_w = 230;
+        fb_.fillRect(bar_x, 118, bar_w, 6, COLOR_GRID);
+        const int level = level_.load();
+        const int filled = bar_w * std::max(0, std::min(100, level)) / 100;
+        const uint16_t color = level > 70 ? COLOR_GREEN
+                                          : (level > 35 ? COLOR_YELLOW
+                                                        : COLOR_TEXT_DIM);
+        fb_.fillRect(bar_x, 118, filled, 6, color);
+        if (audio_muted_.load()) drawText(270, 118, "MUTE", COLOR_RED);
+
+        // Pass timeline (same as the sky view).
+        if (has_pass_[sel]) {
+            const sat::Pass& pass = passes_[sel];
+            const double now = static_cast<double>(std::time(nullptr));
+            const double span = std::max(1.0, pass.los - pass.aos);
+            const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
+            const int tl_x = 6;
+            const int tl_w = w - 12;
+            const int tl_y = 126;
+            fb_.fillRect(tl_x, tl_y, tl_w, 3, COLOR_GRID);
+            const int done = static_cast<int>(tl_w * elapsed / span);
+            fb_.fillRect(tl_x, tl_y, std::max(0, std::min(tl_w, done)), 3,
+                         COLOR_SPECTRUM);
+            const int peak = static_cast<int>(tl_w * (pass.tca - pass.aos) / span);
+            fb_.fillRect(tl_x + std::max(0, std::min(tl_w - 1, peak)),
+                         tl_y - 1, 1, 5, COLOR_YELLOW);
+            drawText(tl_x, tl_y + 7, "AOS", COLOR_TEXT_DIM);
+            drawText(tl_x + tl_w - 3 * 7, tl_y + 7, "LOS", COLOR_TEXT_DIM);
+
+            if (now < pass.aos) {
+                char in[16];
+                formatIn(pass.aos - now, in, sizeof(in));
+                std::snprintf(line, sizeof(line), "AOS IN %s", in);
+            } else if (now <= pass.los) {
+                char in[16];
+                formatIn(pass.los - now, in, sizeof(in));
+                std::snprintf(line, sizeof(line), "LOS IN %s", in);
+            } else {
+                std::snprintf(line, sizeof(line), "PASS OVER");
+            }
+            drawText(6, 145, line, COLOR_TEXT_BRIGHT);
+        }
+    }
+
+    drawText(6, h - 12, freq_editing_ ? "digits / dot  ENTER  ESC"
+                                      : "T stop  D mode  P doppler  H help",
+             COLOR_TEXT_DIM);
 }
 
 void SatPage::renderHelp() {
@@ -473,29 +916,40 @@ void SatPage::renderHelp() {
         }
     }
 
-    const int panel_w = 260;
-    const int panel_h = 118;
+    const int panel_w = 270;
+    const int panel_h = 124;
     const int px = (w - panel_w) / 2;
     const int py = (h - panel_h) / 2;
     drawRoundedPanel(px, py, panel_w, panel_h, 9, COLOR_DIALOG_BG, 0.86f);
 
-    const char* title = "SAT KEYS";
+    const bool on_track = view_ == View::Track;
+    const char* title = on_track ? "TRACK KEYS" : "SAT KEYS";
     drawText(px + (panel_w - static_cast<int>(std::strlen(title)) * 7) / 2,
              py + 8, title, COLOR_YELLOW);
 
-    static const char* const keys[] = {
-        "UP/DOWN", "ENTER", "S", "TAB", "FN+P", "HOLD ESC", "H",
+    static const char* const browse_keys[] = {
+        "UP/DOWN", "ENTER", "T", "S", "TAB", "H", "HOLD ESC",
     };
-    static const char* const actions[] = {
-        "SELECT SATELLITE", "LIST / SKY VIEW", "UPDATE TLE (WI-FI)",
-        "MENU", "SCREENSHOT", "EXIT", "CLOSE",
+    static const char* const browse_actions[] = {
+        "SELECT SATELLITE", "LIST / SKY VIEW", "TRACK (TAKES THE SDR)",
+        "UPDATE TLE (WI-FI)", "MENU", "CLOSE", "EXIT",
     };
+    static const char* const track_keys[] = {
+        "T / ENTER", "D", "P", "SPACE", "A", "+ / -  G", "0-9 . ENTER",
+    };
+    static const char* const track_actions[] = {
+        "STOP TRACKING", "NFM / USB / AM", "DOPPLER ON/OFF",
+        "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC", "SET DOWNLINK MHz",
+    };
+    const char* const* keys = on_track ? track_keys : browse_keys;
+    const char* const* actions = on_track ? track_actions : browse_actions;
+
     const int row_y = py + 26;
     const int row_step = 11;
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+    for (size_t i = 0; i < 7; ++i) {
         const int y = row_y + static_cast<int>(i) * row_step;
         drawText(px + 14, y, keys[i], COLOR_YELLOW);
-        drawText(px + 108, y, actions[i], COLOR_TEXT_BRIGHT);
+        drawText(px + 110, y, actions[i], COLOR_TEXT_BRIGHT);
     }
 }
 
@@ -508,20 +962,146 @@ bool SatPage::handleInput(AppKeyCode key) {
         return true;
     }
 
-    const int count = static_cast<int>(catalog_.satellites.size());
-    switch (key) {
-        case APPKEY_DOWN:
-            if (count > 0) {
-                selected_ = (selected_ + 1) % count;
+    if (freq_editing_) {
+        if (key >= APPKEY_0 && key <= APPKEY_9) {
+            if (freq_input_.size() < 9) freq_input_.push_back(
+                static_cast<char>('0' + (key - APPKEY_0)));
+            return true;
+        }
+        if (key == APPKEY_DOT) {
+            if (freq_input_.find('.') == std::string::npos && !freq_input_.empty()) {
+                freq_input_.push_back('.');
             }
             return true;
-        case APPKEY_UP:
-            if (count > 0) {
-                selected_ = (selected_ + count - 1) % count;
+        }
+        if (key == APPKEY_BACKSPACE) {
+            if (!freq_input_.empty()) freq_input_.pop_back();
+            return true;
+        }
+        if (key == APPKEY_ESC) {
+            freq_editing_ = false;
+            start_after_edit_ = false;
+            freq_input_.clear();
+            return true;
+        }
+        if (key == APPKEY_ENTER) {
+            if (freq_input_.empty()) {
+                freq_editing_ = false;
+                return true;
             }
+            const double mhz = std::strtod(freq_input_.c_str(), nullptr);
+            const double hz = mhz * 1e6;
+            if (hz >= 20000000.0 && hz <= 1800000000.0) {
+                setNominalFrequency(static_cast<uint32_t>(std::llround(hz)));
+                freq_editing_ = false;
+                freq_input_.clear();
+                const bool launch = start_after_edit_;
+                start_after_edit_ = false;
+                if (launch && !tracking_) {
+                    startTracking();
+                } else if (tracking_) {
+                    applied_hz_ = dopplerFrequency(
+                        static_cast<double>(std::time(nullptr)));
+                    sdr_.setFrequency(applied_hz_);
+                }
+            } else {
+                freq_input_.clear();  // out of range: start again
+            }
+            return true;
+        }
+        return true;
+    }
+
+    const int count = static_cast<int>(catalog_.satellites.size());
+    if (view_ == View::Track) {
+        switch (key) {
+            case APPKEY_T:
+                if (!tracking_ && !track_error_.empty()) {
+                    startTracking();
+                } else {
+                    stopTracking();
+                    view_ = View::Sky;
+                }
+                return true;
+            case APPKEY_ENTER:
+                stopTracking();
+                view_ = View::Sky;
+                return true;
+            case APPKEY_D:
+                demod_mode_ = (demod_mode_ + 1) % 3;
+                applyDemodSettings();
+                saveSatConfig();
+                return true;
+            case APPKEY_P:
+                doppler_ = !doppler_;
+                saveSatConfig();
+                return true;
+            case APPKEY_SPACE:
+                audio_muted_.store(!audio_muted_.load());
+                return true;
+            case APPKEY_A:
+                audio_agc_ = !audio_agc_;
+                applyDemodSettings();
+                saveSatConfig();
+                return true;
+            case APPKEY_G:
+                agc_ = !agc_;
+                if (tracking_) {
+                    sdr_.setAGCMode(agc_);
+                    if (!agc_) sdr_.setGain(gain_tenths_);
+                }
+                saveSatConfig();
+                return true;
+            case APPKEY_PLUS:
+            case APPKEY_MINUS:
+                gain_tenths_ = std::max(0, std::min(496,
+                    gain_tenths_ + (key == APPKEY_PLUS ? 10 : -10)));
+                agc_ = false;
+                if (tracking_) {
+                    sdr_.setAGCMode(false);
+                    sdr_.setGain(gain_tenths_);
+                }
+                saveSatConfig();
+                return true;
+            case APPKEY_H:
+                help_ = true;
+                return true;
+            case APPKEY_0:
+            case APPKEY_1:
+            case APPKEY_2:
+            case APPKEY_3:
+            case APPKEY_4:
+            case APPKEY_5:
+            case APPKEY_6:
+            case APPKEY_7:
+            case APPKEY_8:
+            case APPKEY_9:
+            case APPKEY_DOT:
+                freq_editing_ = true;
+                start_after_edit_ = false;
+                freq_input_.clear();
+                return handleInput(key);
+            case APPKEY_ESC:
+                stopTracking();
+                view_ = View::Sky;
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    switch (key) {
+        case APPKEY_DOWN:
+            if (count > 0) selected_ = (selected_ + 1) % count;
+            return true;
+        case APPKEY_UP:
+            if (count > 0) selected_ = (selected_ + count - 1) % count;
             return true;
         case APPKEY_ENTER:
             view_ = view_ == View::List ? View::Sky : View::List;
+            return true;
+        case APPKEY_T:
+            if (count > 0) startTracking();
             return true;
         case APPKEY_S:
             startFetch();
@@ -529,6 +1109,20 @@ bool SatPage::handleInput(AppKeyCode key) {
         case APPKEY_H:
             help_ = true;
             return true;
+        case APPKEY_0:
+        case APPKEY_1:
+        case APPKEY_2:
+        case APPKEY_3:
+        case APPKEY_4:
+        case APPKEY_5:
+        case APPKEY_6:
+        case APPKEY_7:
+        case APPKEY_8:
+        case APPKEY_9:
+        case APPKEY_DOT:
+            freq_editing_ = true;
+            freq_input_.clear();
+            return handleInput(key);
         case APPKEY_ESC:
             return false;  // PageManager opens the page menu
         default:

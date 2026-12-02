@@ -1,4 +1,5 @@
 #include "sat/catalog.h"
+#include "sat/frequencies.h"
 #include "sat/sgp4.h"
 
 #include <cmath>
@@ -95,6 +96,16 @@ int main() {
     check(pass.aos_az >= 0.0 && pass.aos_az < 360.0, "AOS azimuth valid");
     check(pass.los_az >= 0.0 && pass.los_az < 360.0, "LOS azimuth valid");
     check(pass.los - pass.aos < 30.0 * 60.0, "pass duration under 30 min");
+
+    // Downlink table: whole-token matching must not confuse AO-7 with AO-73.
+    sat::Downlink downlink;
+    check(sat::lookupDownlink("OSCAR 7 (AO-7)", downlink), "AO-7 in table");
+    check(downlink.hz == 145975000u && downlink.usb, "AO-7 is linear/USB");
+    check(sat::lookupDownlink("AO-73 (FUNcube-1)", downlink), "AO-73 in table");
+    check(downlink.hz == 145935000u, "AO-73 keeps its own frequency");
+    check(sat::lookupDownlink("ISS (ZARYA)", downlink), "ISS in table");
+    check(downlink.hz == 145800000u && !downlink.usb, "ISS is FM");
+    check(!sat::lookupDownlink("UNKNOWN-1", downlink), "unknown has no entry");
 
     if (failures == 0) {
         std::printf("sgp4_test: all checks passed\n");

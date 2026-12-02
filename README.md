@@ -34,8 +34,9 @@ receiver, and predicts satellite passes with a built-in SGP4.
   audio
 - Scanner: sweeps a band or your presets, lists what it hears, parks and plays
   it, with lockouts and hang time
-- Satellites: Celestrak TLEs, a 24 h pass list and a polar sky track with peak,
-  live position and a visible-pass marker (built-in near-Earth SGP4)
+- Satellites: Celestrak TLEs, a 24 h pass list, a polar sky track with a
+  visible-pass marker, and Doppler-corrected tracking with audio (built-in
+  near-Earth SGP4)
 - Page menu with a RADAR shortcut, on-screen key help (`H`), settings (`H` →
   `→`), screenshots and system volume on every page
 

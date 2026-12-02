@@ -1,26 +1,33 @@
 #ifndef SAT_PAGE_H
 #define SAT_PAGE_H
 
+#include "audio_demodulator.h"
+#include "audio_output.h"
 #include "core/ipage.h"
 #include "framebuffer.h"
 #include "input_handler.h"
 #include "sat/catalog.h"
+#include "sdr_controller.h"
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 /**
  * SatPage - satellite pass monitor.
  *
  * Downloads a Celestrak TLE group, predicts the next pass for every
- * satellite and shows it as a list or as a polar sky track. Receive only;
- * the RTL-SDR cannot transmit.
+ * satellite and shows it as a list or as a polar sky track. The track view
+ * takes the RTL-SDR from the SDR/ADSB pages, tunes the satellite downlink and
+ * follows its Doppler shift while demodulating the audio.
  */
 class SatPage : public IPage {
 public:
-    explicit SatPage(Framebuffer& fb);
+    SatPage(Framebuffer& fb, SDRController& sdr, AudioOutput& audio);
 
     bool init() override;
     void cleanup() override;
@@ -28,29 +35,47 @@ public:
     void onExit() override;
     void update(float delta_time) override;
     bool handleInput(AppKeyCode key) override;
+    void onVolumeChanged(int percent) override;
     const char* getName() const override { return "SAT"; }
     const char* getDescription() const override {
         return "Satellite pass monitor";
     }
 
 private:
-    enum class View { List, Sky };
+    enum class View { List, Sky, Track };
 
     void loadConfig();
+    void loadSatConfig();
+    void saveSatConfig();
     void refresh(bool allow_fetch);
     void startFetch();
     void predictAll();
+
+    void startTracking();
+    void stopTracking();
+    void trackAudioLoop();
+    void applyDemodSettings();
+    void setNominalFrequency(uint32_t hz);
+    uint32_t dopplerFrequency(double unix_time) const;
+    bool savedFrequency(uint32_t& hz) const;
+    const char* demodName() const;
+
     void render();
     void renderList();
     void renderSky();
+    void renderTrack();
     void renderHelp();
     void drawText(int x, int y, const char* text, uint16_t color);
+    void drawTextScaled(int x, int y, const char* text, uint16_t color,
+                        int scale);
     void drawRoundedPanel(int x, int y, int w, int h, int radius,
                           uint16_t color, float alpha);
     std::string passSummary(size_t index) const;
     std::string tleAge() const;
 
     Framebuffer& fb_;
+    SDRController& sdr_;
+    AudioOutput& audio_;
     sat::Catalog catalog_;
     std::vector<sat::Pass> passes_;
     std::vector<char> has_pass_;
@@ -65,6 +90,37 @@ private:
     double tle_age_days_ = -1.0;
     std::shared_ptr<std::atomic<int>> fetch_state_;
     bool help_ = false;
+
+    // Tracking (RTL-SDR + demodulator)
+    AudioDemodulator demod_;
+    std::thread track_thread_;
+    std::atomic<bool> track_running_{false};
+    std::atomic<bool> audio_muted_{false};
+    std::atomic<int> level_{0};
+    mutable std::mutex demod_mutex_;
+    bool tracking_ = false;
+    uint32_t nominal_hz_ = 0;
+    uint32_t applied_hz_ = 0;
+    int demod_mode_ = 0;  // 0 = NFM, 1 = USB, 2 = AM
+    bool doppler_ = true;
+    bool agc_ = true;
+    int gain_tenths_ = 300;
+    bool audio_agc_ = true;
+    float volume_ = 0.3f;
+    double last_doppler_ = 0.0;
+    double range_km_ = 0.0;
+    double range_rate_ = 0.0;
+    double last_az_ = 0.0;
+    double last_el_ = 0.0;
+    bool above_horizon_ = false;
+    bool audio_ok_ = true;
+    std::string track_error_;
+
+    // Frequency editor
+    std::string freq_input_;
+    bool freq_editing_ = false;
+    bool start_after_edit_ = false;
+
     double last_predict_ = 0.0;
 };
 

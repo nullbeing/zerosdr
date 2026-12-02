@@ -578,6 +578,7 @@ visible against a dark sky.
 |-----|--------|
 | `↑`/`↓` | Select a satellite |
 | `Enter` | Toggle the list and sky views |
+| `T` | Track the selected satellite (takes the RTL-SDR) |
 | `S` | Download fresh TLEs (Wi-Fi) |
 | `H` | Key help |
 | `Tab` / `ESC` | Page menu |
@@ -592,8 +593,7 @@ adds live azimuth, elevation and range.
 
 ![Pass sky view](../../images/sat-sky.png)
 
-- Receive only: the RTL-SDR cannot transmit, and this version does not touch
-  the dongle; Doppler tracking and audio come later.
+- Receive only: the RTL-SDR cannot transmit.
 - The observer position is the shared one from Settings → POSITION & MAP,
   the same one ADSB, AIS and APRS use.
 - Offline, the last cached TLE file keeps the page working; the footer shows
@@ -601,6 +601,45 @@ adds live azimuth, elevation and range.
 - Only passes at least 10° above the horizon are listed. Orbits with a period
   of 225 minutes or more (geostationary weather satellites) are outside this
   near-Earth SGP4 model.
+
+### Tracking a pass
+
+Press `T` in the list or the sky view. The page stops the SDR / ADSB capture,
+takes the dongle, tunes the downlink and demodulates it at 1.024 Msps. The
+track screen shows the Doppler-corrected receive frequency (large), the
+nominal downlink and the current offset, live azimuth / elevation / range /
+range rate, the mode, gain and system volume, an audio level bar and the pass
+timeline with the time to LOS.
+
+![Tracking a pass](../../images/sat-track.png)
+
+A built-in table covers the common birds: ISS, SO-50, AO-27, AO-85 (FOX-1A),
+AO-91 (FOX-1B), AO-92 (FOX-1D), PO-101, TEVEL, and the linear transponders
+AO-7, FO-29, RS-44, AO-73, XW-2A…2F, CAS-4A/4B, EO-88. Anything else can be
+entered by hand: type the MHz value with the number keys and the dot, then
+`Enter`. The frequency is remembered per satellite in `sat.frequencies` in the
+config file, and choosing a table entry also stores it.
+
+| Key | Action |
+|-----|--------|
+| `T` / `Enter` | Stop tracking and release the dongle |
+| `D` | Demodulation: NFM 12.5 kHz → USB 2.7 kHz → AM 10 kHz |
+| `P` | Doppler correction on/off (tunes every 1 s in ≥40 Hz steps) |
+| `Space` | Mute / unmute |
+| `A` | Audio AGC |
+| `+` / `-`, `G` | Manual gain / hardware AGC |
+| `0`-`9`, `.`, `Enter` | Set the downlink (MHz), saved per satellite |
+| `H` | Key help |
+
+- The system volume (`Fn`+`D`/`S`) is the audio volume; the page mirrors the
+  sink percentage.
+- Stopping, leaving the page or pressing `ESC` releases the dongle; the SDR
+  page re-opens and retunes it when you go back.
+- `Fn`+`P` screenshots, `Tab` opens the page menu as everywhere else.
+- The audio level bar is the raw IQ level, so with hardware AGC it sits high
+  even on noise; use `G` for a meaningful manual-gain reading.
+- GreenCube (IO-117) orbits at about 6000 km, so its passes can last an hour;
+  most amateur birds are up for 8-15 minutes.
 
 ## Settings
 
