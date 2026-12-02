@@ -157,6 +157,11 @@ void SatPage::onExit() {
 }
 
 void SatPage::refresh(bool allow_fetch) {
+    int keep_norad = -1;
+    if (selected_ >= 0 &&
+        selected_ < static_cast<int>(catalog_.satellites.size())) {
+        keep_norad = catalog_.satellites[(size_t)selected_].norad();
+    }
     std::string error;
     if (!sat::loadCatalog("amateur", allow_fetch, catalog_, error)) {
         status_ = error;
@@ -173,7 +178,7 @@ void SatPage::refresh(bool allow_fetch) {
     if (catalog_.updated_unix > 0) {
         tle_age_days_ = (std::time(nullptr) - catalog_.updated_unix) / 86400.0;
     }
-    predictAll();
+    predictAll(keep_norad);
 }
 
 void SatPage::startFetch() {
@@ -189,13 +194,10 @@ void SatPage::startFetch() {
     }).detach();
 }
 
-void SatPage::predictAll() {
+void SatPage::predictAll(int keep_norad) {
     const double now = static_cast<double>(std::time(nullptr));
     const size_t count = catalog_.satellites.size();
-    int selected_norad = -1;
-    if (selected_ >= 0 && selected_ < static_cast<int>(count)) {
-        selected_norad = catalog_.satellites[(size_t)selected_].norad();
-    }
+    const int selected_norad = keep_norad;
     passes_.assign(count, sat::Pass{});
     has_pass_.assign(count, 0);
     sunlit_.assign(count, 0);
@@ -444,7 +446,12 @@ void SatPage::update(float delta_time) {
         status_until_ = 0.0;
     }
     if (last_predict_ > 0 && now - last_predict_ > 300.0) {
-        predictAll();
+        int keep_norad = -1;
+        if (selected_ >= 0 &&
+            selected_ < static_cast<int>(catalog_.satellites.size())) {
+            keep_norad = catalog_.satellites[(size_t)selected_].norad();
+        }
+        predictAll(keep_norad);
     }
 
     if (tracking_) {

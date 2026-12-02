@@ -49,7 +49,7 @@ private:
     void saveSatConfig();
     void refresh(bool allow_fetch);
     void startFetch();
-    void predictAll();
+    void predictAll(int keep_norad);
 
     void startTracking();
     void stopTracking();
