@@ -375,7 +375,7 @@ Band III（174–240 MHz）国际段加中国/韩国偏移块，共 92 个 block
 |---|---|
 | SYSTEM | 音量（`←`/`→`，5% 步进）、背光（`←`/`→`） |
 | LOCATION | 纬度 / 经度，`ENTER` 打开数字编辑框；ADSB / AIS / APRS 共用这个坐标 |
-| MAP | 地图源（Esri Dark / Esri Sat / OpenStreetMap / 高德）、背景开关、压暗 0.00–1.00 |
+| MAP | 地图源（Esri Dark / Esri Sat / OpenStreetMap / 高德）、压暗 0.00–1.00 |
 | REGION | APRS 频率预设（中国 144.640 / 欧洲 144.800 / 美国 144.390） |
 | MENU ITEMS | `ENTER` 隐藏或显示该页面，只影响 `Tab` 菜单 |
 | ABOUT | 固件版本 |

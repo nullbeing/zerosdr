@@ -573,7 +573,7 @@ receiver page lives here and is stored in `~/.config/zerosdr/config.json`.
 |---|---|
 | SYSTEM | Volume (`←`/`→`, 5 % steps), Backlight (`←`/`→`) |
 | LOCATION | Latitude / Longitude — `ENTER` opens a numeric editor, ADSB / AIS / APRS use the value |
-| MAP | Source (Esri Dark / Esri Sat / OpenStreetMap / AMap), Background on/off, Darken 0.00–1.00 |
+| MAP | Source (Esri Dark / Esri Sat / OpenStreetMap / AMap), Darken 0.00–1.00 |
 | REGION | APRS frequency preset (China 144.640 / Europe 144.800 / US 144.390) |
 | MENU ITEMS | `ENTER` hides or shows that page in the `Tab` menu |
 | ABOUT | Firmware version |

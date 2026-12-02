@@ -129,7 +129,7 @@ void SettingsPage::loadConfig() {
     const auto map = data.find("map");
     if (map != data.end() && map->is_object()) {
         map_provider_ = indexOfProvider(map->value("provider", "esri_dark"));
-        map_enabled_ = map->value("enabled", true);
+        map_enabled_ = true;
         map_dim_ = map->value("dim", 0.0);
     }
 
@@ -168,7 +168,7 @@ void SettingsPage::saveConfig() {
         data["map"] = nlohmann::json::object();
     }
     data["map"]["provider"] = kMapProviders[map_provider_].key;
-    data["map"]["enabled"] = map_enabled_;
+    data["map"]["enabled"] = true;  // the background is always available
     data["map"]["dim"] = map_dim_;
 
     if (!data.contains("aprs") || !data["aprs"].is_object()) {
@@ -241,7 +241,6 @@ void SettingsPage::buildItems() {
 
     header("MAP");
     row(Kind::MapProvider, "Source");
-    row(Kind::MapEnabled, "Background");
     row(Kind::MapDim, "Darken");
 
     header("REGION");
@@ -353,8 +352,8 @@ void SettingsPage::render() {
     drawValue(6, ZEROSDR_VERSION, COLOR_TEXT_DIM);
 
     const int top = 24;
-    const int row_h = 13;
-    const int visible = (h - top - 4) / row_h;
+    const int row_h = 14;
+    const int visible = (h - top - 2) / row_h;
 
     int first = 0;
     if (selected_ >= visible) first = selected_ - visible + 1;
@@ -366,8 +365,9 @@ void SettingsPage::render() {
         const int y = top + i * row_h;
 
         if (item.header) {
-            drawText(8, y, item.name.c_str(), COLOR_SPECTRUM);
-            fb_.fillRect(8, y + FONT_6X8_HEIGHT, w - 16, 1, COLOR_GRID);
+            fb_.fillRect(0, y - 3, w, row_h - 1, 0x18C3);
+            fb_.fillRect(0, y - 3, 3, row_h - 1, COLOR_SPECTRUM);
+            drawText(10, y, item.name.c_str(), COLOR_SPECTRUM);
             continue;
         }
 
@@ -404,10 +404,6 @@ void SettingsPage::render() {
             case Kind::MapProvider:
                 std::snprintf(value, sizeof(value), "%s",
                               kMapProviders[map_provider_].label);
-                break;
-            case Kind::MapEnabled:
-                std::snprintf(value, sizeof(value), "%s",
-                              map_enabled_ ? "on" : "off");
                 break;
             case Kind::MapDim:
                 std::snprintf(value, sizeof(value), "%.2f", map_dim_);
@@ -538,10 +534,6 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                                     kMapProviderCount;
                     saveConfig();
                     break;
-                case Kind::MapEnabled:
-                    map_enabled_ = !map_enabled_;
-                    saveConfig();
-                    break;
                 case Kind::MapDim:
                     map_dim_ = std::clamp(map_dim_ + dir * 0.05, 0.0, 1.0);
                     saveConfig();
@@ -570,11 +562,6 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                     break;
                 case Kind::MapProvider:
                     map_provider_ = (map_provider_ + 1) % kMapProviderCount;
-                    saveConfig();
-                    dirty_ = true;
-                    break;
-                case Kind::MapEnabled:
-                    map_enabled_ = !map_enabled_;
                     saveConfig();
                     dirty_ = true;
                     break;
