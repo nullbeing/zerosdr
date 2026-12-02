@@ -636,6 +636,9 @@ config file, and choosing a table entry also stores it.
 - Stopping, leaving the page or pressing `ESC` releases the dongle; the SDR
   page re-opens and retunes it when you go back.
 - `Fn`+`P` screenshots, `Tab` opens the page menu as everywhere else.
+- The big receive frequency is drawn in JetBrains Mono when
+  `fonts-jetbrains-mono` is installed (the package recommends it); without it
+  the page falls back to DejaVu Sans Mono.
 - The audio level bar is the raw IQ level, so with hardware AGC it sits high
   even on noise; use `G` for a meaningful manual-gain reading.
 - GreenCube (IO-117) orbits at about 6000 km, so its passes can last an hour;

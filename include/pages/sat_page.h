@@ -77,6 +77,7 @@ private:
     void drawText8(int x, int y, const char* text, uint16_t color);
     void drawRight8(int right, int y, const char* text, uint16_t color);
     void drawBarText(int y, const char* text, uint16_t color);
+    bool ensureFreqFont();
 
     Framebuffer& fb_;
     SDRController& sdr_;
@@ -97,6 +98,8 @@ private:
     bool help_ = false;
     TtfText ui_font_;
     bool ui_font_loaded_ = false;
+    TtfText freq_font_;
+    bool freq_font_loaded_ = false;
 
     // Tracking (RTL-SDR + demodulator)
     AudioDemodulator demod_;

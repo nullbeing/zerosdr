@@ -577,6 +577,24 @@ void SatPage::drawBarText(int baseline, const char* text, uint16_t color) {
     }
 }
 
+bool SatPage::ensureFreqFont() {
+    if (freq_font_loaded_) return freq_font_.valid();
+    freq_font_loaded_ = true;
+    // JetBrains Mono for the big frequency readout; fall back to the other
+    // monospace font and finally to the default UI sans.
+    static const char* const kCandidates[] = {
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Medium.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    };
+    for (const char* path : kCandidates) {
+        if (freq_font_.load(path, 24)) return true;
+    }
+    return loadDefaultUiFont(freq_font_, 24);
+}
+
 std::string SatPage::countdownText(size_t index) const {
     if (!has_pass_[index]) return "--";
     const double now = static_cast<double>(std::time(nullptr));
@@ -899,34 +917,48 @@ void SatPage::renderTrack() {
 
     char line[64];
     char freq[24];
+    const bool big_font = ensureFreqFont();
+    const char* shown = nullptr;
+    uint16_t big_color = COLOR_SPECTRUM;
     if (freq_editing_) {
-        const char* shown = freq_input_.empty() ? "_" : freq_input_.c_str();
-        drawTextScaled(6, 41, shown, COLOR_YELLOW, 2);
-        drawText(6 + static_cast<int>(std::strlen(shown)) * 14 + 4, 49, "MHz",
-                 COLOR_TEXT_DIM);
-        drawText(6, 61, "ENTER set   ESC cancel", COLOR_TEXT_DIM);
+        shown = freq_input_.empty() ? "_" : freq_input_.c_str();
+        big_color = COLOR_YELLOW;
+    } else {
+        formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
+        shown = freq;
+    }
+    int big_w = 0;
+    if (big_font) {
+        freq_font_.draw(fb_, 6, 58, shown, big_color);
+        big_w = freq_font_.textWidth(shown);
+    } else {
+        drawTextScaled(6, 42, shown, big_color, 2);
+        big_w = static_cast<int>(std::strlen(shown)) * 14;
+    }
+    ensureUiFont();
+    if (ui_font_.valid()) {
+        ui_font_.draw(fb_, 6 + big_w + 6, 58, "MHz", COLOR_TEXT_DIM);
+    } else {
+        drawText(6 + big_w + 6, 50, "MHz", COLOR_TEXT_DIM);
+    }
+
+    if (freq_editing_) {
+        drawText(6, 64, "ENTER set   ESC cancel", COLOR_TEXT_DIM);
         if (nominal_hz_ > 0) {
             char nominal[24];
             formatMhz(nominal_hz_, nominal, sizeof(nominal));
             std::snprintf(line, sizeof(line), "DL %s", nominal);
-            drawText(6, 76, line, COLOR_TEXT_DIM);
+            drawText(6, 78, line, COLOR_TEXT_DIM);
         }
+    } else if (nominal_hz_ > 0) {
+        char nominal[24];
+        formatMhz(nominal_hz_, nominal, sizeof(nominal));
+        const long offset = static_cast<long>(applied_hz_) -
+                            static_cast<long>(nominal_hz_);
+        std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", nominal, offset);
+        drawText(6, 64, line, COLOR_TEXT_DIM);
     } else {
-        formatMhz(applied_hz_ > 0 ? applied_hz_ : nominal_hz_, freq, sizeof(freq));
-        drawTextScaled(6, 41, freq, COLOR_SPECTRUM, 2);
-        drawText(6 + static_cast<int>(std::strlen(freq)) * 14 + 4, 49, "MHz",
-                 COLOR_TEXT_DIM);
-        if (nominal_hz_ > 0) {
-            char nominal[24];
-            formatMhz(nominal_hz_, nominal, sizeof(nominal));
-            const long offset = static_cast<long>(applied_hz_) -
-                                static_cast<long>(nominal_hz_);
-            std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", nominal,
-                          offset);
-            drawText(6, 61, line, COLOR_TEXT_DIM);
-        } else {
-            drawText(6, 61, "DL ---", COLOR_TEXT_DIM);
-        }
+        drawText(6, 64, "DL ---", COLOR_TEXT_DIM);
     }
 
     if (!track_error_.empty() && !freq_editing_) {
