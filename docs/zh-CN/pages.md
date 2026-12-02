@@ -363,3 +363,20 @@ Band III（174–240 MHz）国际段加中国/韩国偏移块，共 92 个 block
 
 > 中国大陆没有商用 DAB，Band III 主要是 DTMB 数字电视，扫到"有信号但 0 台"
 > 属正常现象；欧洲、澳洲、新加坡等地可用。
+
+## 设置
+
+![设置页](../../images/settings.png)
+
+`Tab` → **Settings**（第三行）。所有不针对单个接收页面的系统选项都在这里，
+保存在 `~/.config/zerosdr/config.json`。
+
+| 项目 | 操作 |
+|---|---|
+| Volume | `←`/`→` 每次 5%，立即生效到系统音量 |
+| Backlight | `←`/`→` 调节背光，写入 `/sys/class/backlight` |
+| MENU ITEMS | `ENTER` 隐藏或显示该页面，只影响 `Tab` 菜单 |
+
+- 这里保存的音量会在 zeroSDR 启动 3 秒后恢复（避开启动器登录时把音量拉满）；
+- 隐藏列表存在 `menu.hidden`；**设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
+- `ESC` 返回 SDR 页。

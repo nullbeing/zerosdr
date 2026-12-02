@@ -256,6 +256,14 @@ int systemVolumeRefresh() {
     return percent;
 }
 
+int systemVolumeSet(int percent) {
+    if (!ensureSystemVolume()) return -1;
+    percent = std::clamp(percent, 0, 100);
+    if (!sharedVolume().write(percent)) return -1;
+    g_volume_percent = percent;
+    return percent;
+}
+
 int systemVolumeStep(int delta_percent) {
     if (!ensureSystemVolume()) return -1;
 

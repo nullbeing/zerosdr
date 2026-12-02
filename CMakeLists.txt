@@ -98,6 +98,7 @@ set(SOURCES
     src/pages/fax_page.cpp
     src/pages/scanner_page.cpp
     src/pages/dab_page.cpp
+    src/pages/settings_page.cpp
 
     # Digital radio
     src/dab/dab_channels.cpp
@@ -331,6 +332,8 @@ target_include_directories(dab_channels_test PRIVATE
 add_test(NAME dab_channels_test COMMAND dab_channels_test)
 
 # Link libraries
+target_compile_definitions(zerosdr PRIVATE
+    ZEROSDR_VERSION="${PROJECT_VERSION}")
 target_link_libraries(zerosdr PRIVATE
     ${RTL_SDR_LIB}
     ${M_LIB}

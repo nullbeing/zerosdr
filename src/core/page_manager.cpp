@@ -5,6 +5,8 @@
 #include <iostream>
 #include <sys/time.h>
 #include <unistd.h>
+#include "app_config.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -97,8 +99,40 @@ int PageManager::run() {
     running_ = true;
     gettimeofday(&last_update_time_, nullptr);
 
+    // The launcher (or a freshly created sink) can raise the volume a second
+    // or two after the app starts, so restore the operator's level late
+    // enough to win that race.
+    bool volume_restore_pending = true;
+    struct timeval volume_restore_at;
+    gettimeofday(&volume_restore_at, nullptr);
+    volume_restore_at.tv_sec += 3;
+
     while (running_) {
         float delta_time = calculateDeltaTime();
+
+        if (volume_restore_pending) {
+            struct timeval now;
+            gettimeofday(&now, nullptr);
+            if (now.tv_sec > volume_restore_at.tv_sec ||
+                (now.tv_sec == volume_restore_at.tv_sec &&
+                 now.tv_usec >= volume_restore_at.tv_usec)) {
+                volume_restore_pending = false;
+                const auto& data = AppConfig::instance().data();
+                const auto system = data.find("system");
+                if (system != data.end() && system->is_object()) {
+                    const auto volume = system->find("volume");
+                    if (volume != system->end() && volume->is_number_integer()) {
+                        const int percent = volume->get<int>();
+                        if (percent >= 0 && percent <= 100 && systemVolumeInit()) {
+                            if (systemVolumeSet(percent) >= 0) {
+                                std::cout << "PageManager: restored volume "
+                                          << percent << "%" << std::endl;
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Handle input
         AppKeyCode key = input_.pollKey();
@@ -490,20 +524,42 @@ void PageManager::openPageMenu() {
     const int fax_index = index_of("FAX");
     const int scanner_index = index_of("Scanner");
     const int dab_index = index_of("DAB+");
+    const int settings_index = index_of("Settings");
+
+    // Pages the operator hid in Settings > MENU ITEMS.
+    std::vector<std::string> hidden;
+    {
+        const auto& data = AppConfig::instance().data();
+        const auto menu = data.find("menu");
+        if (menu != data.end() && menu->is_object()) {
+            const auto list = menu->find("hidden");
+            if (list != menu->end() && list->is_array()) {
+                for (const auto& entry : *list) {
+                    if (entry.is_string()) hidden.push_back(entry.get<std::string>());
+                }
+            }
+        }
+    }
+    const auto is_hidden = [&](int page_index) {
+        if (page_index < 0) return true;
+        const char* name = pages_[(size_t)page_index]->getName();
+        if (std::strcmp(name, "Settings") == 0) return false;  // never hide
+        return std::find(hidden.begin(), hidden.end(), name) != hidden.end();
+    };
 
     std::vector<bool> placed(pages_.size(), false);
     const auto add = [&](int page_index, bool shortcut, int row) {
-        if (page_index < 0) return;
+        if (page_index < 0 || is_hidden(page_index)) return;
         page_menu_entries_.push_back({page_index, shortcut, row});
         if (!shortcut) placed[(size_t)page_index] = true;
     };
 
     // First row: the pages that are not trackers. Second row: the radar
     // shortcut followed by the tracker/capture pages, as before. The third
-    // row holds whatever is left (DAB+ today, future pages tomorrow).
+    // row holds whatever is left (DAB+ and Settings today).
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (i == ais_index || i == aprs_index || i == fax_index ||
-            i == scanner_index || i == dab_index) {
+            i == scanner_index || i == dab_index || i == settings_index) {
             continue;
         }
         add(i, false, 0);
@@ -513,8 +569,27 @@ void PageManager::openPageMenu() {
     add(aprs_index, false, 1);
     add(fax_index, false, 1);
     add(scanner_index, false, 1);
+    add(dab_index, false, 2);
+    add(settings_index, false, 2);
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
-        if (!placed[(size_t)i]) add(i, false, 2);
+        if (!placed[(size_t)i] && i != dab_index && i != settings_index) {
+            add(i, false, 2);
+        }
+    }
+
+    // Drop empty rows (a row can be empty when its pages are all hidden) and
+    // renumber so the two-row viewport never shows a blank band.
+    {
+        int remap[8];
+        int next_row = 0;
+        for (int r = 0; r < 8; ++r) {
+            bool used = false;
+            for (const auto& entry : page_menu_entries_) used |= entry.row == r;
+            remap[r] = used ? next_row++ : -1;
+        }
+        for (auto& entry : page_menu_entries_) {
+            entry.row = std::max(0, remap[std::min(7, entry.row)]);
+        }
     }
 
     page_menu_selection_ = 0;

@@ -561,3 +561,22 @@ Notes:
 - A carrier that never stops (a birdie or a broadcast) keeps the scanner
   parked: press `L` to lock it out, or `Enter` to skip it for now.
 - The page stops the SDR capture when you leave it, like the spectrum page.
+
+## Settings
+
+![Settings page](../../images/settings.png)
+
+`Tab` → **Settings** (third row). Everything that is not tied to a single
+receiver page lives here and is stored in `~/.config/zerosdr/config.json`.
+
+| Item | Action |
+|---|---|
+| Volume | `←`/`→` in 5 % steps, applied to the system sink immediately |
+| Backlight | `←`/`→` steps, written to `/sys/class/backlight` |
+| MENU ITEMS | `ENTER` hides or shows that page in the `Tab` menu |
+
+- The volume saved here is restored when zeroSDR starts (three seconds in, so
+  a launcher that raises the sink at login cannot win).
+- Hidden pages are listed under `menu.hidden`; **Settings itself can never be
+  hidden**, and the RADAR shortcut disappears together with ADSB.
+- `ESC` returns to the SDR page.

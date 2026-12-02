@@ -21,7 +21,9 @@
 #include "pages/fax_page.h"
 #include "pages/scanner_page.h"
 #include "pages/dab_page.h"
+#include "pages/settings_page.h"
 #include "app_config.h"
+#include "system_volume.h"
 #include "screenshot.h"
 #include "version.h"
 #include <iostream>
@@ -62,6 +64,22 @@ int main(int argc, char* argv[]) {
     const char* kbd_device = nullptr;  // Auto-detect
 
     AppConfig::instance().load();
+
+    // Restore the volume the operator set in Settings. APPLaunch and other
+    // services can raise the sink at startup, so apply it once here.
+    {
+        const auto& data = AppConfig::instance().data();
+        const auto system = data.find("system");
+        if (system != data.end() && system->is_object()) {
+            const auto volume = system->find("volume");
+            if (volume != system->end() && volume->is_number_integer()) {
+                const int percent = volume->get<int>();
+                if (percent >= 0 && percent <= 100 && systemVolumeInit()) {
+                    systemVolumeSet(percent);
+                }
+            }
+        }
+    }
 
     // Parse command line arguments
     int opt;
@@ -280,8 +298,9 @@ int main(int argc, char* argv[]) {
         std::make_unique<ScannerPage>(fb, sdr, audio_output, input));
     page_manager.registerPage(std::make_unique<DabPage>(fb, sdr, audio_output,
         [adsb] { adsb->releaseReceiver(); }));
+    page_manager.registerPage(std::make_unique<SettingsPage>(fb));
 
-    std::cout << "Starting main loop with " << 10 << " pages..." << std::endl;
+    std::cout << "Starting main loop with " << 11 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

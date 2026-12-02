@@ -46,4 +46,7 @@ int systemVolumeRefresh();
 // new percentage, or -1 when the sound server is unavailable.
 int systemVolumeStep(int delta_percent);
 
+// Set the sink volume to an absolute percentage and return it, or -1.
+int systemVolumeSet(int percent);
+
 #endif  // SYSTEM_VOLUME_H
