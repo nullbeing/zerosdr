@@ -780,20 +780,20 @@ void SatPage::renderSky() {
             const double rad = a * kPi / 180.0;
             const int x = kPlotCx + static_cast<int>(std::lround(std::sin(rad) * r));
             const int y = kPlotCy - static_cast<int>(std::lround(std::cos(rad) * r));
-            fb_.drawPixel(x, y, COLOR_GRID);
+            fb_.drawPixel(x, y, COLOR_WHITE);
         }
     }
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 * 2 - 8, "30", COLOR_TEXT_DIM);
-    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 - 8, "60", COLOR_TEXT_DIM);
-    drawText(kPlotCx - 2, kPlotCy - kPlotRadius - 10, "N", COLOR_TEXT_DIM);
-    drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", COLOR_TEXT_DIM);
-    drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", COLOR_TEXT_DIM);
-    drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", COLOR_TEXT_DIM);
-    fb_.drawPixel(kPlotCx, kPlotCy, COLOR_TEXT_DIM);
-    fb_.drawPixel(kPlotCx - 1, kPlotCy, COLOR_TEXT_DIM);
-    fb_.drawPixel(kPlotCx + 1, kPlotCy, COLOR_TEXT_DIM);
-    fb_.drawPixel(kPlotCx, kPlotCy - 1, COLOR_TEXT_DIM);
-    fb_.drawPixel(kPlotCx, kPlotCy + 1, COLOR_TEXT_DIM);
+    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 * 2 - 8, "30", COLOR_WHITE);
+    drawText(kPlotCx + 3, kPlotCy - kPlotRadius / 3 - 8, "60", COLOR_WHITE);
+    drawText(kPlotCx - 2, kPlotCy - kPlotRadius - 10, "N", COLOR_WHITE);
+    drawText(kPlotCx + kPlotRadius + 4, kPlotCy - 3, "E", COLOR_WHITE);
+    drawText(kPlotCx - 2, kPlotCy + kPlotRadius + 2, "S", COLOR_WHITE);
+    drawText(kPlotCx - kPlotRadius - 10, kPlotCy - 3, "W", COLOR_WHITE);
+    fb_.drawPixel(kPlotCx, kPlotCy, COLOR_WHITE);
+    fb_.drawPixel(kPlotCx - 1, kPlotCy, COLOR_WHITE);
+    fb_.drawPixel(kPlotCx + 1, kPlotCy, COLOR_WHITE);
+    fb_.drawPixel(kPlotCx, kPlotCy - 1, COLOR_WHITE);
+    fb_.drawPixel(kPlotCx, kPlotCy + 1, COLOR_WHITE);
 
     const size_t sel = (size_t)selected_;
     std::string name = catalog_.satellites[sel].name();
