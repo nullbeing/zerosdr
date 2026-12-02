@@ -327,6 +327,67 @@ int SettingsPage::drawValue(int y, const char* text, uint16_t color) {
     return x;
 }
 
+void SettingsPage::drawBar(int x, int y, int w, float value, uint16_t color) {
+    value = std::clamp(value, 0.0f, 1.0f);
+    fb_.fillRect(x, y, w, 2, 0x2124);
+    const int fill = static_cast<int>(value * w);
+    if (fill > 0) fb_.fillRect(x, y, fill, 2, color);
+}
+
+void SettingsPage::drawIcon(Kind kind, int x, int y, uint16_t color) {
+    switch (kind) {
+        case Kind::Volume:
+            // Speaker with two sound arcs.
+            fb_.fillRect(x, y + 2, 2, 4, color);
+            fb_.drawLine(x + 2, y + 3, x + 4, y, color);
+            fb_.drawLine(x + 2, y + 4, x + 4, y + 7, color);
+            fb_.drawLine(x + 4, y, x + 4, y + 7, color);
+            fb_.drawPixel(x + 6, y + 2, color);
+            fb_.drawPixel(x + 6, y + 5, color);
+            break;
+        case Kind::Backlight:
+            // Sun.
+            fb_.fillRect(x + 2, y + 2, 4, 4, color);
+            fb_.fillRect(x + 3, y, 1, 1, color);
+            fb_.fillRect(x + 3, y + 7, 1, 1, color);
+            fb_.fillRect(x, y + 3, 1, 1, color);
+            fb_.fillRect(x + 7, y + 3, 1, 1, color);
+            break;
+        case Kind::Latitude:
+        case Kind::Longitude:
+            // Map pin.
+            fb_.drawRect(x + 1, y, 6, 5, color);
+            fb_.drawPixel(x + 3, y + 6, color);
+            fb_.drawPixel(x + 3, y + 7, color);
+            break;
+        case Kind::MapProvider:
+        case Kind::MapDim:
+            // Folded map.
+            fb_.drawRect(x, y + 1, 8, 6, color);
+            fb_.drawLine(x + 3, y + 1, x + 3, y + 6, color);
+            fb_.drawLine(x + 5, y + 1, x + 5, y + 6, color);
+            break;
+        case Kind::AprsRegion:
+            // Globe.
+            fb_.drawRect(x + 1, y, 6, 7, color);
+            fb_.fillRect(x + 1, y + 3, 6, 1, color);
+            break;
+        case Kind::PageVisibility: {
+            // Four tiles.
+            fb_.fillRect(x, y, 3, 3, color);
+            fb_.fillRect(x + 5, y, 3, 3, color);
+            fb_.fillRect(x, y + 5, 3, 3, color);
+            fb_.fillRect(x + 5, y + 5, 3, 3, color);
+            break;
+        }
+        case Kind::Info:
+            // Info dot and stem.
+            fb_.fillRect(x + 3, y, 2, 2, color);
+            fb_.fillRect(x + 3, y + 3, 2, 5, color);
+            break;
+    }
+}
+
 void SettingsPage::render() {
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
@@ -358,6 +419,17 @@ void SettingsPage::render() {
     int first = 0;
     if (selected_ >= visible) first = selected_ - visible + 1;
 
+    // One colour per section so the page is not a single shade of blue.
+    const auto section_colour = [](const std::string& name) -> uint16_t {
+        if (name == "SYSTEM") return 0x4D5F;      // sky blue
+        if (name == "LOCATION") return 0x4E88;    // green
+        if (name == "MAP") return 0xFD20;         // amber
+        if (name == "REGION") return 0xB81F;      // violet
+        if (name == "MENU ITEMS") return 0x3ED1;  // teal
+        return 0x8410;                            // grey (ABOUT)
+    };
+
+    uint16_t section = COLOR_SPECTRUM;
     for (int i = 0; i < visible; ++i) {
         const int index = first + i;
         if (index >= static_cast<int>(items_.size())) break;
@@ -365,18 +437,22 @@ void SettingsPage::render() {
         const int y = top + i * row_h;
 
         if (item.header) {
+            section = section_colour(item.name);
             fb_.fillRect(0, y - 3, w, row_h - 1, 0x18C3);
-            fb_.fillRect(0, y - 3, 3, row_h - 1, COLOR_SPECTRUM);
-            drawText(10, y, item.name.c_str(), COLOR_SPECTRUM);
+            fb_.fillRect(0, y - 3, 4, row_h - 1, section);
+            drawText(12, y, item.name.c_str(), section);
             continue;
         }
 
         const bool sel = index == selected_;
         if (sel) {
-            fb_.fillRect(4, y - 3, w - 8, row_h - 1, COLOR_SELECTED);
-            fb_.fillRect(4, y - 3, 2, row_h - 1, COLOR_SPECTRUM);
+            fb_.fillRect(2, y - 3, w - 4, row_h - 1, COLOR_SELECTED);
+            fb_.fillRect(2, y - 3, 3, row_h - 1, section);
+        } else if (index % 2 == 0) {
+            fb_.fillRect(0, y - 3, w, row_h - 1, 0x0861);
         }
-        drawText(10, y, item.name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT);
+        drawIcon(item.kind, 8, y, sel ? COLOR_WHITE : section);
+        drawText(20, y, item.name.c_str(), sel ? COLOR_WHITE : COLOR_TEXT);
 
         char value[40] = "";
         switch (item.kind) {
@@ -426,6 +502,17 @@ void SettingsPage::render() {
                 color = COLOR_TEXT_DIM;
             }
             drawValue(y, value, color);
+        }
+        if (item.kind == Kind::Volume && volume_percent_ >= 0) {
+            drawBar(20, y + 10, w - 30, volume_percent_ / 100.0f,
+                    volume_percent_ >= 85 ? 0xF800
+                    : volume_percent_ >= 60 ? 0xFD20
+                                            : section);
+        } else if (item.kind == Kind::Backlight && backlight_ >= 0) {
+            drawBar(20, y + 10, w - 30,
+                    static_cast<float>(backlight_) / backlightMax(), section);
+        } else if (item.kind == Kind::MapDim) {
+            drawBar(20, y + 10, w - 30, static_cast<float>(map_dim_), section);
         }
     }
 

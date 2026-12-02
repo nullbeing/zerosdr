@@ -70,6 +70,8 @@ private:
     void render();
     void drawText(int x, int y, const char* text, uint16_t color);
     int drawValue(int y, const char* text, uint16_t color);
+    void drawIcon(Kind kind, int x, int y, uint16_t color);
+    void drawBar(int x, int y, int w, float value, uint16_t color);
 
     Framebuffer& fb_;
     std::vector<Item> items_;
