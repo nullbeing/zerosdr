@@ -4,6 +4,7 @@
 #include "app_config.h"
 #include "font.h"
 #include "sat/frequencies.h"
+#include "ui/mono_font.h"
 #include "system_volume.h"
 
 #include <algorithm>
@@ -580,19 +581,7 @@ void SatPage::drawBarText(int baseline, const char* text, uint16_t color) {
 bool SatPage::ensureFreqFont() {
     if (freq_font_loaded_) return freq_font_.valid();
     freq_font_loaded_ = true;
-    // JetBrains Mono for the big frequency readout; fall back to the other
-    // monospace font and finally to the default UI sans.
-    static const char* const kCandidates[] = {
-        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
-        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
-        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Medium.ttf",
-        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-    };
-    for (const char* path : kCandidates) {
-        if (freq_font_.load(path, 24)) return true;
-    }
-    return loadDefaultUiFont(freq_font_, 24);
+    return loadMonoFont(freq_font_, 24);
 }
 
 std::string SatPage::countdownText(size_t index) const {

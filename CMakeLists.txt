@@ -152,6 +152,7 @@ set(SOURCES
     src/ui/fax_ui_renderer.cpp
     src/ui/scanner_view.cpp
     src/ui/ttf_text.cpp
+    src/ui/mono_font.cpp
 
     # Hardware
     src/framebuffer.cpp
