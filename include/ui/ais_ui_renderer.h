@@ -3,6 +3,7 @@
 
 #include "ais/ais_store.h"
 #include "ui/base_ui_renderer.h"
+#include "ui/ttf_text.h"
 
 #include <cstdint>
 #include <vector>
@@ -52,6 +53,9 @@ public:
 
     void drawSmallText(int x, int y, const char* text, uint16_t color);
     int smallTextWidth(const char* text) const;
+    // DejaVu Sans Mono Bold 12 px, the face used by the ADSB and APRS bars.
+    void drawListText(int x, int baseline, const char* text, uint16_t color);
+    int listTextWidth(const char* text) const;
 
     uint16_t backgroundColor() const { return theme_.bg; }
 
@@ -69,8 +73,12 @@ private:
         uint16_t status_text;
     };
 
+    mutable TtfText list_font_;
+    mutable bool list_font_loaded_ = false;
+
     void renderStatusBar(uint64_t total_messages, float messages_per_second,
                          int gain_tenths, bool agc, size_t vessels);
+    void ensureListFont() const;
     void renderStatsBar(uint64_t total_messages, size_t vessels,
                         int gain_tenths, bool agc);
 

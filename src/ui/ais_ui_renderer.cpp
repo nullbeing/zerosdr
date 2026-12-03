@@ -222,6 +222,31 @@ int AisUIRenderer::smallTextWidth(const char* text) const {
                 : 0;
 }
 
+void AisUIRenderer::ensureListFont() const {
+    if (!list_font_loaded_) {
+        list_font_loaded_ = true;
+        loadDefaultUiFont(list_font_, 12);
+    }
+}
+
+void AisUIRenderer::drawListText(int x, int baseline, const char* text,
+                                 uint16_t color) {
+    if (!text) return;
+    ensureListFont();
+    if (list_font_.valid()) {
+        list_font_.draw(fb_, x, baseline, text, color);
+    } else {
+        drawText(x, baseline - 12, text, color);
+    }
+}
+
+int AisUIRenderer::listTextWidth(const char* text) const {
+    if (!text) return 0;
+    ensureListFont();
+    if (list_font_.valid()) return list_font_.textWidth(text);
+    return getTextWidth(text);
+}
+
 void AisUIRenderer::renderStatusBar(uint64_t total_messages,
                                     float messages_per_second,
                                     int gain_tenths, bool agc,
@@ -230,19 +255,19 @@ void AisUIRenderer::renderStatusBar(uint64_t total_messages,
 
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "AIS %zu", vessels);
-    drawText(2, 2, buffer, theme_.status_text);
-    if (udp_enabled_) drawText(70, 2, "UDP", 0x07E0);
+    drawListText(2, 14, buffer, theme_.status_text);
+    if (udp_enabled_) drawListText(70, 14, "UDP", 0x07E0);
 
     std::snprintf(buffer, sizeof(buffer), "%.1f MSG/S", messages_per_second);
-    drawText(112, 2, buffer, theme_.dim);
+    drawListText(112, 14, buffer, theme_.dim);
 
     if (agc) {
         std::snprintf(buffer, sizeof(buffer), "AUTO");
     } else {
         std::snprintf(buffer, sizeof(buffer), "%.1fDB", gain_tenths / 10.0f);
     }
-    const int width = getTextWidth(buffer);
-    drawText(kScreenWidth - width - 2, 2, buffer, theme_.status_text);
+    const int width = listTextWidth(buffer);
+    drawListText(kScreenWidth - width - 2, 14, buffer, theme_.status_text);
 
     fb_.fillRect(0, 19, kScreenWidth, 1, theme_.grid);
 }
@@ -257,12 +282,12 @@ void AisUIRenderer::renderList(const std::vector<ais::VesselState>& vessels,
                     vessels.size());
 
     fb_.fillRect(0, 20, kScreenWidth, 18, theme_.panel);
-    drawText(2, 21, "MMSI", theme_.dim);
-    drawText(84, 21, "NAME", theme_.dim);
-    drawText(176, 21, "SOG", theme_.dim);
-    drawText(207, 21, "COG", theme_.dim);
-    drawText(238, 21, "NM", theme_.dim);
-    drawText(276, 21, "AGE", theme_.dim);
+    drawListText(2, 33, "MMSI", theme_.dim);
+    drawListText(84, 33, "NAME", theme_.dim);
+    drawListText(176, 33, "SOG", theme_.dim);
+    drawListText(207, 33, "COG", theme_.dim);
+    drawListText(238, 33, "NM", theme_.dim);
+    drawListText(276, 33, "AGE", theme_.dim);
     fb_.fillRect(0, 37, kScreenWidth, 1, theme_.grid);
 
     const int count = static_cast<int>(vessels.size());
@@ -288,36 +313,38 @@ void AisUIRenderer::renderList(const std::vector<ais::VesselState>& vessels,
 
         char buffer[24];
         std::snprintf(buffer, sizeof(buffer), "%09u", vessel.mmsi);
-        drawText(2, y, buffer, selected ? theme_.text : theme_.accent);
+        drawListText(2, y + 13, buffer,
+                     selected ? theme_.text : theme_.accent);
 
         char name[14];
         std::snprintf(name, sizeof(name), "%s%.9s", vesselMarker(vessel),
                       vessel.name.empty() ? "-----" : vessel.name.c_str());
-        drawText(84, y, name, text_color);
+        drawListText(84, y + 13, name, text_color);
 
         if (vessel.sog >= 0.0f) {
             std::snprintf(buffer, sizeof(buffer), "%.1f", vessel.sog);
         } else {
             std::snprintf(buffer, sizeof(buffer), "--");
         }
-        drawText(176, y, buffer, text_color);
+        drawListText(176, y + 13, buffer, text_color);
 
         if (vessel.cog >= 0.0f) {
             std::snprintf(buffer, sizeof(buffer), "%.0f", vessel.cog);
         } else {
             std::snprintf(buffer, sizeof(buffer), "--");
         }
-        drawText(207, y, buffer, text_color);
+        drawListText(207, y + 13, buffer, text_color);
 
         if (vessel.distance_nm >= 0.0f) {
             std::snprintf(buffer, sizeof(buffer), "%.1f", vessel.distance_nm);
         } else {
             std::snprintf(buffer, sizeof(buffer), "--");
         }
-        drawText(238, y, buffer, text_color);
+        drawListText(238, y + 13, buffer, text_color);
 
         formatAge(now, vessel.last_seen, buffer, sizeof(buffer));
-        drawText(276, y, buffer, vessel.stale ? theme_.dim : text_color);
+        drawListText(276, y + 13, buffer,
+                     vessel.stale ? theme_.dim : text_color);
     }
 
     renderStatsBar(total_messages, vessels.size(), gain_tenths, agc);
@@ -404,7 +431,7 @@ void AisUIRenderer::renderPlot(
                     vessels.size());
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "R %.0fNM", range_nm);
-    drawText(200, 2, buffer, theme_.dim);
+    drawListText(200, 14, buffer, theme_.dim);
 
     for (int ring = 1; ring <= 4; ++ring) {
         drawCircleOutline(fb_, cx, cy, radius * ring / 4,
