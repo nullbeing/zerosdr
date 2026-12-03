@@ -639,6 +639,7 @@ std::string SatPage::countdownText(size_t index) const {
     if (!has_pass_[index]) return "--";
     const double now = static_cast<double>(std::time(nullptr));
     if (now >= passes_[index].aos && now <= passes_[index].los) return "now";
+    if (now > passes_[index].los) return "over";
     const int seconds = static_cast<int>(passes_[index].aos - now);
     char buffer[8];
     if (seconds >= 3600) {
@@ -705,12 +706,17 @@ void SatPage::render() {
     }
     drawBarText(13, bar, COLOR_ADSB_STATUSBAR_TEXT);
     if (view_ == View::Sky) {
-        char hint[32];
-        if (compass_enabled_ && imu_.hasHeading()) {
-            std::snprintf(hint, sizeof(hint), "HDG %03.0f  I NORTH",
-                          imu_.heading());
+        char hint[40];
+        const bool live = compass_enabled_ && imu_.hasHeading();
+        if (sky_heading_up_) {
+            if (live) {
+                std::snprintf(hint, sizeof(hint), "HDG %03.0f  I: NORTH",
+                              imu_.heading());
+            } else {
+                std::snprintf(hint, sizeof(hint), "I: NORTH");
+            }
         } else {
-            std::snprintf(hint, sizeof(hint), "I NORTH");
+            std::snprintf(hint, sizeof(hint), "NORTH  I: HEADING");
         }
         drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
     }
@@ -1155,17 +1161,17 @@ void SatPage::renderHelp() {
              py + 8, title, COLOR_YELLOW);
 
     static const char* const browse_keys[] = {
-        "UP/DOWN", "ENTER", "T", "S", "TAB", "H", "HOLD ESC",
+        "UP/DOWN", "ENTER", "T", "S", "ESC", "TAB", "H", "HOLD ESC",
     };
     static const char* const browse_actions[] = {
         "SELECT SATELLITE", "LIST / SKY VIEW", "TRACK (TAKES THE SDR)",
-        "UPDATE TLE (WI-FI)", "MENU", "CLOSE", "EXIT",
+        "UPDATE TLE (WI-FI)", "BACK TO LIST / MENU", "MENU", "CLOSE", "EXIT",
     };
     static const char* const track_keys[] = {
-        "T / ENTER", "D", "P", "SPACE", "A", "+ / -  G", "0-9 . ENTER",
+        "T / ENTER", "ESC", "D", "P", "SPACE", "A", "+ / -  G", "0-9 . ENTER",
     };
     static const char* const track_actions[] = {
-        "STOP TRACKING", "NFM / USB / AM", "DOPPLER ON/OFF",
+        "STOP TRACKING", "STOP + LIST", "NFM / USB / AM", "DOPPLER ON/OFF",
         "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC", "SET DOWNLINK MHz",
     };
     const char* const* keys = on_track ? track_keys : browse_keys;
@@ -1173,7 +1179,7 @@ void SatPage::renderHelp() {
 
     const int row_y = py + 26;
     const int row_step = 11;
-    for (size_t i = 0; i < 7; ++i) {
+    for (size_t i = 0; i < 8; ++i) {
         const int y = row_y + static_cast<int>(i) * row_step;
         drawText(px + 14, y, keys[i], COLOR_YELLOW);
         drawText(px + 110, y, actions[i], COLOR_TEXT_BRIGHT);
@@ -1310,8 +1316,8 @@ bool SatPage::handleInput(AppKeyCode key) {
                 return handleInput(key);
             case APPKEY_ESC:
                 stopTracking();
-                view_ = View::Sky;
-                return false;
+                view_ = View::List;
+                return true;
             default:
                 return true;
         }
@@ -1358,6 +1364,10 @@ bool SatPage::handleInput(AppKeyCode key) {
             freq_input_.clear();
             return handleInput(key);
         case APPKEY_ESC:
+            if (view_ == View::Sky) {
+                view_ = View::List;
+                return true;
+            }
             return false;  // PageManager opens the page menu
         default:
             return false;

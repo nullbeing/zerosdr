@@ -33,6 +33,13 @@ constexpr Entry kTable[] = {
     {"PO-101", 145900000, false, "FM/SSTV"},
     {"DIWATA-2", 145900000, false, "FM/SSTV"},
     {"TEVEL", 145970000, false, "FM"},
+    {"TEVEL2", 145970000, false, "FM"},
+    {"TEVEL3", 145970000, false, "FM"},
+    {"TEVEL4", 145970000, false, "FM"},
+    {"TEVEL5", 145970000, false, "FM"},
+    {"TEVEL6", 145970000, false, "FM"},
+    {"TEVEL7", 145970000, false, "FM"},
+    {"TEVEL8", 145970000, false, "FM"},
     // --- linear transponders (USB downlink) ---
     {"AO-7", 145975000, true, "USB, mode B"},
     {"FO-29", 435800000, true, "USB"},

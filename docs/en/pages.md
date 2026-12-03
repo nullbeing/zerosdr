@@ -584,7 +584,8 @@ visible against a dark sky.
 | `I` | Sky view: heading-up / fixed north (compass) |
 | `S` | Download fresh TLEs (Wi-Fi) |
 | `H` | Key help |
-| `Tab` / `ESC` | Page menu |
+| `ESC` | Sky / track: back to the list; from the list: page menu |
+| `Tab` | Page menu |
 
 The sky view uses the same scope style as the ADSB radar (it follows
 `radar.theme`): the horizon is the solid rim, the dashed rings are 30° and 60°
