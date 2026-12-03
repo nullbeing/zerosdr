@@ -468,7 +468,12 @@ void AudioDemodulator::applyAudioAGC(std::vector<float>& audio) {
     // Time-based smoothing. The old code multiplied the gain once per
     // chunk, so its effective time constant depended on the chunk length.
     float dt = (float)audio.size() / (float)sdr_sample_rate;
-    float desired = agc_target / rms;
+    // Voice has far higher peaks than an FM program; aim lower so the
+    // resampler's clamp does not chop the syllables.
+    const float target =
+        (current_mode == MODE_USB || current_mode == MODE_LSB) ? 0.22f
+                                                               : agc_target;
+    float desired = target / rms;
 
     // Limit the boost/cut range. Excessive gain boosts noise and makes the
     // signal sound compressed.
