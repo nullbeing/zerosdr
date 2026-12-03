@@ -4,6 +4,7 @@
 #include "audio_demodulator.h"
 #include "audio_output.h"
 #include "core/ipage.h"
+#include "fft_processor.h"
 #include "framebuffer.h"
 #include "imu_compass.h"
 #include "input_handler.h"
@@ -68,6 +69,8 @@ private:
     void renderList();
     void renderSky();
     void renderTrack();
+    void renderLrptSpectrum();
+    void updateLrptWaterfall();
     void renderImage();
     void startLrptDecode();
     void discardLrptRecording(bool remove_output);
@@ -121,7 +124,8 @@ private:
     std::thread track_thread_;
     std::atomic<bool> track_running_{false};
     std::atomic<bool> audio_muted_{false};
-    std::atomic<int> level_{0};
+    std::atomic<int> level_db_{-999};  // dBFS x 10
+    int level_peak_db_ = -999;
     mutable std::mutex demod_mutex_;
     bool tracking_ = false;
     uint32_t nominal_hz_ = 0;
@@ -166,6 +170,17 @@ private:
     int lrpt_image_channels_ = 0;
     std::string lrpt_status_;
     double lrpt_status_until_ = 0.0;
+
+    // Live LRPT spectrum and waterfall around the tuned frequency.
+    FFTProcessor fft_{1024};
+    std::vector<uint8_t> fft_samples_;
+    std::vector<float> fft_magnitude_;
+    std::vector<uint16_t> lrpt_wf_;  // 320 x 24 pixels, newest row on top
+    float spec_floor_ = -90.0f;
+    float spec_ceiling_ = -30.0f;
+    float wf_floor_ = -90.0f;
+    float wf_ceiling_ = -30.0f;
+    double last_spectrum_ = 0.0;
 };
 
 #endif  // SAT_PAGE_H

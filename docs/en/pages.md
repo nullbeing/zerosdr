@@ -653,8 +653,9 @@ config file, and choosing a table entry also stores it.
 - The big receive frequency is drawn in JetBrains Mono when
   `fonts-jetbrains-mono` is installed (the package recommends it); without it
   the page falls back to DejaVu Sans Mono.
-- The audio level bar is the raw IQ level, so with hardware AGC it sits high
-  even on noise; use `G` for a meaningful manual-gain reading.
+- `LVL` is the IQ RMS in dBFS with a white peak marker, so noise sits around
+  -35 dB and a signal stands out; hardware AGC compresses it, so use `G` for a
+  meaningful manual-gain reading.
 - GreenCube (IO-117) orbits at about 6000 km, so its passes can last an hour;
   most amateur birds are up for 8-15 minutes.
 
@@ -674,6 +675,12 @@ The raw 8-bit IQ at 288 ksps is written into
 `~/.local/share/zerosdr/lrpt/<satellite>_<date>_<time>.cs8` (about 350 MB for a
 ten-minute pass). The track screen shows `LRPT REC` and the file size; audio is
 not used.
+
+While recording, the track screen shows a live ±144 kHz spectrum and waterfall
+around the tuned frequency, plus the `LVL` meter in dBFS with a peak marker and
+the AOS/LOS countdown in the top-right corner. The LRPT signal appears as a
+wide hump in the spectrum and a bright band in the waterfall; a flat noise
+floor means the antenna or the pass is not delivering signal.
 
 When tracking stops (LOS, `T` or `ESC`) the page runs **SatDump** on the file:
 

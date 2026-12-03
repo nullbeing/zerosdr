@@ -76,6 +76,25 @@ void formatMhz(uint32_t hz, char* buffer, size_t size) {
     }
 }
 
+// Heat palette for the LRPT waterfall: black -> blue -> cyan -> yellow -> red.
+uint16_t heatColor(float t) {
+    t = std::max(0.0f, std::min(1.0f, t));
+    static const float stops[5][3] = {
+        {0.0f, 0.0f, 40.0f}, {0.0f, 60.0f, 255.0f}, {0.0f, 255.0f, 255.0f},
+        {255.0f, 255.0f, 0.0f}, {255.0f, 40.0f, 0.0f},
+    };
+    const float p = t * 4.0f;
+    const int i = std::min(3, static_cast<int>(p));
+    const float f = p - i;
+    const int r = static_cast<int>(stops[i][0] +
+                                   (stops[i + 1][0] - stops[i][0]) * f);
+    const int g = static_cast<int>(stops[i][1] +
+                                   (stops[i + 1][1] - stops[i][1]) * f);
+    const int b = static_cast<int>(stops[i][2] +
+                                   (stops[i + 1][2] - stops[i][2]) * f);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
 // Azimuth/elevation in degrees -> pixel on the polar plot. `rotation` is the
 // compass heading placed at the top (0 = north up).
 void skyPoint(double az, double el, double rotation, int& x, int& y) {
@@ -397,7 +416,8 @@ void SatPage::startTracking() {
     // LRPT: do not record hours of noise before the pass. Wait until 20 s
     // before AOS and start automatically; a pass that is already over is
     // ignored.
-    if (lrpt_mode_ && has_pass_[selected_]) {
+    const bool force_now = std::getenv("ZEROSDR_LRPT_NOW") != nullptr;
+    if (lrpt_mode_ && has_pass_[selected_] && !force_now) {
         const sat::Pass& pass = passes_[selected_];
         const double now = static_cast<double>(std::time(nullptr));
         if (now > pass.los + 30.0) {
@@ -497,7 +517,7 @@ void SatPage::startTracking() {
         applyDemodSettings();
     }
     audio_muted_.store(false);
-    level_.store(0);
+    level_db_.store(-999);
 
     track_running_.store(true);
     track_thread_ = std::thread(&SatPage::trackAudioLoop, this);
@@ -529,7 +549,7 @@ void SatPage::stopTracking(bool decode) {
     if (sdr_.isCapturing()) sdr_.stopCapture();
     sdr_.close();
     tracking_ = false;
-    level_.store(0);
+    level_db_.store(-999);
     std::cout << "SatPage: tracking stopped" << std::endl;
 }
 void SatPage::trackAudioLoop() {
@@ -554,8 +574,11 @@ void SatPage::trackAudioLoop() {
                 sum += i_val * i_val + q_val * q_val;
             }
             const double rms = std::sqrt(sum / (2.0 * probe)) / 128.0;
-            const int pct = std::max(0, std::min(100, static_cast<int>(rms * 140.0)));
-            level_.store((level_.load() * 3 + pct) / 4);
+            int db = static_cast<int>(
+                std::lround(20.0 * std::log10(rms + 1e-6) * 10.0));
+            db = std::max(-900, std::min(0, db));
+            const int old = level_db_.load();
+            level_db_.store(old < -900 ? db : old + (db - old) / 4);
         }
 
         if (lrpt_mode_) {
@@ -608,6 +631,22 @@ void SatPage::update(float delta_time) {
     if (status_until_ > 0.0 && now >= status_until_) {
         status_.clear();
         status_until_ = 0.0;
+    }
+    const int level_now = level_db_.load();
+    if (level_now > level_peak_db_) {
+        level_peak_db_ = level_now;
+    } else {
+        level_peak_db_ = std::max(
+            level_now, level_peak_db_ - static_cast<int>(delta_time * 120.0f));
+    }
+    if (tracking_ && lrpt_mode_ && now - last_spectrum_ >= 0.1) {
+        last_spectrum_ = now;
+        if (sdr_.getLatestSamplesSnapshot(fft_samples_,
+                                          fft_.getFFTSize() * 2)) {
+            fft_.process(fft_samples_.data(), fft_samples_.size(),
+                         fft_magnitude_);
+            updateLrptWaterfall();
+        }
     }
     if (lrpt_waiting_ && now >= lrpt_wait_until_) {
         lrpt_waiting_ = false;
@@ -891,6 +930,22 @@ void SatPage::render() {
         drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
     } else if (view_ == View::Image) {
         drawBarRight(13, "L TRACK  T STOP", COLOR_ADSB_STATUSBAR_TEXT);
+    } else if (view_ == View::Track && lrpt_mode_ && !lrpt_waiting_ &&
+               has_pass_[selected_]) {
+        const sat::Pass& pass = passes_[selected_];
+        const double now = static_cast<double>(std::time(nullptr));
+        char hint[24];
+        char in[16];
+        if (now < pass.aos) {
+            formatIn(pass.aos - now, in, sizeof(in));
+            std::snprintf(hint, sizeof(hint), "AOS IN %s", in);
+        } else if (now <= pass.los) {
+            formatIn(pass.los - now, in, sizeof(in));
+            std::snprintf(hint, sizeof(hint), "LOS IN %s", in);
+        } else {
+            std::snprintf(hint, sizeof(hint), "PASS OVER");
+        }
+        drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
     }
 
     switch (view_) {
@@ -1274,6 +1329,36 @@ void SatPage::renderSky() {
 
     if (!track_error_.empty() && !freq_editing_) {
         drawText(6, 86, track_error_.c_str(), COLOR_RED);
+    } else if (lrpt_mode_ && !freq_editing_) {
+        renderLrptSpectrum();
+        std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
+                      last_az_, last_el_, range_km_);
+        drawText(6, 134, line, COLOR_TEXT_BRIGHT);
+
+        const int lvl = level_db_.load();
+        drawText(6, 144, "LVL", COLOR_TEXT_DIM);
+        const int bar_x = 34;
+        const int bar_w = 230;
+        fb_.fillRect(bar_x, 144, bar_w, 5, COLOR_GRID);
+        if (lvl > -900) {
+            const int db = std::max(-60, std::min(0, lvl / 10));
+            const int fill = (db + 60) * bar_w / 60;
+            const uint16_t color = db > -12 ? COLOR_GREEN
+                                   : (db > -30 ? COLOR_YELLOW
+                                               : COLOR_TEXT_DIM);
+            fb_.fillRect(bar_x, 144, fill, 5, color);
+            if (level_peak_db_ > -900) {
+                const int peak = std::max(-60, std::min(0, level_peak_db_ / 10));
+                fb_.fillRect(bar_x + (peak + 60) * bar_w / 60, 143, 1, 7,
+                             COLOR_WHITE);
+            }
+            char text[16];
+            std::snprintf(text, sizeof(text), "%d dB", db);
+            drawText(bar_x + bar_w + 6, 144, text, COLOR_TEXT_DIM);
+        } else {
+            drawText(bar_x + bar_w + 6, 144, "--", COLOR_TEXT_DIM);
+        }
+        return;
     } else if (!freq_editing_) {
         std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
                       last_az_, last_el_, range_km_);
@@ -1300,18 +1385,31 @@ void SatPage::renderSky() {
         }
         drawText(6, 100, line, COLOR_TEXT_DIM);
 
-        // Signal strength bar.
+        // Signal strength in dBFS with a peak marker.
         drawText(6, 112, "LVL", COLOR_TEXT_DIM);
         const int bar_x = 34;
         const int bar_w = 230;
         fb_.fillRect(bar_x, 112, bar_w, 6, COLOR_GRID);
-        const int level = level_.load();
-        const int filled = bar_w * std::max(0, std::min(100, level)) / 100;
-        const uint16_t color = level > 70 ? COLOR_GREEN
-                                          : (level > 35 ? COLOR_YELLOW
-                                                        : COLOR_TEXT_DIM);
-        fb_.fillRect(bar_x, 112, filled, 6, color);
-        if (audio_muted_.load()) drawText(270, 112, "MUTE", COLOR_RED);
+        const int lvl = level_db_.load();
+        if (lvl > -900) {
+            const int db = std::max(-60, std::min(0, lvl / 10));
+            const int filled = (db + 60) * bar_w / 60;
+            const uint16_t color = db > -12 ? COLOR_GREEN
+                                   : (db > -30 ? COLOR_YELLOW
+                                               : COLOR_TEXT_DIM);
+            fb_.fillRect(bar_x, 112, filled, 6, color);
+            if (level_peak_db_ > -900) {
+                const int peak = std::max(-60, std::min(0, level_peak_db_ / 10));
+                fb_.fillRect(bar_x + (peak + 60) * bar_w / 60, 111, 1, 8,
+                             COLOR_WHITE);
+            }
+            char text[16];
+            std::snprintf(text, sizeof(text), "%d dB", db);
+            drawText(270, 112, text, COLOR_TEXT_DIM);
+        } else {
+            drawText(270, 112, "--", COLOR_TEXT_DIM);
+        }
+        if (audio_muted_.load()) drawText(270, 100, "MUTE", COLOR_RED);
 
         // Pass timeline (same as the sky view).
         if (has_pass_[sel]) {
@@ -1347,6 +1445,95 @@ void SatPage::renderSky() {
         }
     }
 }
+void SatPage::updateLrptWaterfall() {
+    if (fft_magnitude_.size() < 16) return;
+    constexpr int kWfH = 24;
+    if (lrpt_wf_.size() != static_cast<size_t>(320 * kWfH)) {
+        lrpt_wf_.assign(static_cast<size_t>(320 * kWfH), 0);
+    }
+    const int bins = static_cast<int>(fft_magnitude_.size());
+    float low = fft_magnitude_[0];
+    float high = fft_magnitude_[0];
+    for (int i = 1; i < bins; ++i) {
+        low = std::min(low, fft_magnitude_[i]);
+        high = std::max(high, fft_magnitude_[i]);
+    }
+    wf_floor_ = 0.95f * wf_floor_ + 0.05f * low;
+    wf_ceiling_ = 0.95f * wf_ceiling_ + 0.05f * high;
+    const float range = std::max(1.0f, wf_ceiling_ - wf_floor_);
+
+    std::memmove(&lrpt_wf_[320], &lrpt_wf_[0],
+                 static_cast<size_t>(320 * (kWfH - 1)) * sizeof(uint16_t));
+    for (int x = 0; x < 320; ++x) {
+        int idx = x * bins / 320;
+        idx = std::max(0, std::min(bins - 1, idx));
+        const float t = (fft_magnitude_[idx] - wf_floor_) / range;
+        lrpt_wf_[x] = heatColor(t);
+    }
+}
+
+void SatPage::renderLrptSpectrum() {
+    constexpr int kTop = 70;
+    constexpr int kHeight = 38;
+    constexpr int kWfTop = kTop + kHeight;
+    constexpr int kWfH = 24;
+    fb_.fillRect(0, kTop, 320, kHeight, COLOR_BG_DARK);
+    fb_.fillRect(0, kWfTop, 320, kWfH, COLOR_BG_DARK);
+    fb_.drawRect(0, kTop, 320, kHeight + kWfH, COLOR_GRID);
+
+    if (fft_magnitude_.size() < 16) {
+        drawText(6, kTop + 12, "NO IQ SPECTRUM", COLOR_TEXT_DIM);
+        return;
+    }
+
+    const int bins = static_cast<int>(fft_magnitude_.size());
+    float low = fft_magnitude_[0];
+    float high = fft_magnitude_[0];
+    for (int i = 1; i < bins; ++i) {
+        low = std::min(low, fft_magnitude_[i]);
+        high = std::max(high, fft_magnitude_[i]);
+    }
+    spec_floor_ = 0.90f * spec_floor_ + 0.10f * low;
+    spec_ceiling_ = 0.90f * spec_ceiling_ + 0.10f * high;
+    const float range = std::max(1.0f, spec_ceiling_ - spec_floor_);
+
+    int prev_x = 0;
+    int prev_y = kTop + kHeight - 1;
+    for (int x = 0; x < 320; ++x) {
+        int idx = x * bins / 320;
+        idx = std::max(0, std::min(bins - 1, idx));
+        float t = (fft_magnitude_[idx] - spec_floor_) / range;
+        t = std::max(0.0f, std::min(1.0f, t));
+        const int y = kTop + kHeight - 1 -
+                      static_cast<int>(t * (kHeight - 2));
+        if (x > 0) fb_.drawLine(prev_x, prev_y, x, y, COLOR_GREEN);
+        prev_x = x;
+        prev_y = y;
+    }
+
+    // Centre (tuned) marker.
+    for (int y = kTop; y < kTop + kHeight; y += 3) {
+        fb_.drawPixel(160, y, COLOR_TEXT_DIM);
+    }
+    drawText(3, kTop + 2, "-144k", COLOR_TEXT_DIM);
+    drawText(320 - 3 - 5 * 7, kTop + 2, "+144k", COLOR_TEXT_DIM);
+    char freq[24];
+    formatMhz(nominal_hz_, freq, sizeof(freq));
+    drawText(160 - static_cast<int>(std::strlen(freq)) * 7 / 2,
+             kTop + kHeight - 9, freq, COLOR_TEXT_DIM);
+
+    if (lrpt_wf_.size() == static_cast<size_t>(320 * kWfH)) {
+        for (int row = 0; row < kWfH; ++row) {
+            for (int x = 0; x < 320; ++x) {
+                fb_.drawPixel(x, kWfTop + row, lrpt_wf_[row * 320 + x]);
+            }
+        }
+        for (int y = kWfTop; y < kWfTop + kWfH; y += 3) {
+            fb_.drawPixel(160, y, COLOR_TEXT_DIM);
+        }
+    }
+}
+
 void SatPage::renderImage() {
     const int top = kStatusH;
     const int bottom = kStatsY;
