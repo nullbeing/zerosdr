@@ -186,6 +186,7 @@ void SatPage::onEnter() {
 
 void SatPage::onExit() {
     stopTracking();
+    lrpt_waiting_ = false;
     freq_editing_ = false;
     freq_input_.clear();
 }
@@ -393,6 +394,29 @@ void SatPage::startTracking() {
     }
     nominal_hz_ = hz;
 
+    // LRPT: do not record hours of noise before the pass. Wait until 20 s
+    // before AOS and start automatically; a pass that is already over is
+    // ignored.
+    if (lrpt_mode_ && has_pass_[selected_]) {
+        const sat::Pass& pass = passes_[selected_];
+        const double now = static_cast<double>(std::time(nullptr));
+        if (now > pass.los + 30.0) {
+            track_error_ = "PASS OVER";
+            view_ = View::Track;
+            return;
+        }
+        if (now < pass.aos - 20.0) {
+            lrpt_waiting_ = true;
+            lrpt_wait_until_ = pass.aos - 20.0;
+            lrpt_status_ = "WAITING FOR AOS";
+            lrpt_status_until_ = 0.0;
+            view_ = View::Track;
+            std::cout << "SatPage: LRPT waiting for AOS" << std::endl;
+            return;
+        }
+    }
+    lrpt_waiting_ = false;
+
     // Meteor LRPT is recorded as raw IQ and decoded after the pass.
     if (lrpt_mode_) {
         const char* home = std::getenv("HOME");
@@ -484,7 +508,7 @@ void SatPage::startTracking() {
               << nominal_hz_ / 1000 << " kHz (" << demodName() << ")"
               << std::endl;
 }
-void SatPage::stopTracking() {
+void SatPage::stopTracking(bool decode) {
     if (!track_running_.exchange(false)) {
         tracking_ = false;
         return;
@@ -492,7 +516,10 @@ void SatPage::stopTracking() {
     if (track_thread_.joinable()) track_thread_.join();
     if (lrpt_mode_) {
         if (lrpt_file_.is_open()) lrpt_file_.close();
-        if (lrpt_bytes_.load() > 200000) {
+        if (!decode) {
+            lrpt_status_ = "RECORDING DISCARDED";
+            lrpt_status_until_ = std::time(nullptr) + 5.0;
+        } else if (lrpt_bytes_.load() > 200000) {
             startLrptDecode();
         } else {
             lrpt_status_ = "NO IQ RECORDED";
@@ -581,6 +608,10 @@ void SatPage::update(float delta_time) {
     if (status_until_ > 0.0 && now >= status_until_) {
         status_.clear();
         status_until_ = 0.0;
+    }
+    if (lrpt_waiting_ && now >= lrpt_wait_until_) {
+        lrpt_waiting_ = false;
+        startTracking();
     }
     if (tracking_ && lrpt_mode_ && has_pass_[selected_]) {
         const sat::Pass& pass = passes_[selected_];
@@ -883,14 +914,17 @@ void SatPage::render() {
             std::snprintf(bottom, sizeof(bottom), "%s", lrpt_status_.c_str());
         } else {
             std::snprintf(bottom, sizeof(bottom),
-                          "L track   T stop");
+                          "L track   U delete IQ   T stop");
         }
     } else if (view_ == View::Track && lrpt_mode_) {
-        if (!lrpt_status_.empty() && std::time(nullptr) < lrpt_status_until_) {
+        if (lrpt_waiting_) {
+            std::snprintf(bottom, sizeof(bottom), "T / ESC cancel");
+        } else if (!lrpt_status_.empty() &&
+                   std::time(nullptr) < lrpt_status_until_) {
             std::snprintf(bottom, sizeof(bottom), "%s", lrpt_status_.c_str());
         } else {
             std::snprintf(bottom, sizeof(bottom),
-                          "T stop   L image   H help");
+                          "T stop   L image   U discard   H help");
         }
     } else if (freq_editing_ && view_ != View::Track) {
         std::snprintf(bottom, sizeof(bottom), "FREQ %s_ MHz   ENTER ok  ESC back",
@@ -1179,6 +1213,20 @@ void SatPage::renderSky() {
     }
     drawText8(6, 22, name.c_str(), COLOR_WHITE);
 
+    if (lrpt_waiting_) {
+        char line[48];
+        const double now = static_cast<double>(std::time(nullptr));
+        const double to_aos = std::max(0.0, lrpt_wait_until_ - now + 20.0);
+        char in[16];
+        formatIn(to_aos, in, sizeof(in));
+        drawText(6, 60, "LRPT WAITING FOR AOS", COLOR_TEXT_BRIGHT);
+        std::snprintf(line, sizeof(line), "AOS IN %s", in);
+        drawText(6, 80, line, COLOR_YELLOW);
+        drawText(6, 104, "Recording starts 20 s before AOS", COLOR_TEXT_DIM);
+        drawText(6, 122, "T / ESC cancel", COLOR_TEXT_DIM);
+        return;
+    }
+
     char line[64];
     char freq[24];
     const bool big_font = ensureFreqFont();
@@ -1434,6 +1482,23 @@ void SatPage::pollLrptDecode() {
     lrpt_decode_state_->store(0);
 }
 
+void SatPage::discardLrptRecording(bool remove_output) {
+    if (tracking_) stopTracking(false);
+    if (!lrpt_path_.empty()) {
+        std::remove(lrpt_path_.c_str());
+        lrpt_path_.clear();
+    }
+    if (remove_output && !lrpt_out_dir_.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(lrpt_out_dir_, ec);
+        lrpt_out_dir_.clear();
+    }
+    lrpt_bytes_.store(0);
+    lrpt_status_ = "RECORDING DISCARDED";
+    lrpt_status_until_ = std::time(nullptr) + 5.0;
+    view_ = View::List;
+}
+
 void SatPage::renderHelp() {
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
@@ -1444,7 +1509,7 @@ void SatPage::renderHelp() {
     }
 
     const int panel_w = 270;
-    const int panel_h = 134;
+    const int panel_h = 146;
     const int px = (w - panel_w) / 2;
     const int py = (h - panel_h) / 2;
     drawRoundedPanel(px, py, panel_w, panel_h, 9, COLOR_DIALOG_BG, 0.86f);
@@ -1463,20 +1528,20 @@ void SatPage::renderHelp() {
         "MENU", "CLOSE", "EXIT",
     };
     static const char* const track_keys[] = {
-        "T / ENTER", "ESC", "L", "D", "P", "SPACE", "A", "+ / -  G",
+        "T / ENTER", "ESC", "L", "U", "D", "P", "SPACE", "A", "+ / -  G",
         "0-9 . ENTER",
     };
     static const char* const track_actions[] = {
-        "STOP TRACKING", "STOP + LIST", "LRPT IMAGE (METEOR)", "NFM / USB / AM",
-        "DOPPLER ON/OFF", "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC",
-        "SET DOWNLINK MHz",
+        "STOP TRACKING", "STOP + LIST", "LRPT IMAGE (METEOR)",
+        "DISCARD LRPT REC", "NFM / USB / AM", "DOPPLER ON/OFF",
+        "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC", "SET DOWNLINK MHz",
     };
     const char* const* keys = on_track ? track_keys : browse_keys;
     const char* const* actions = on_track ? track_actions : browse_actions;
 
     const int row_y = py + 26;
     const int row_step = 11;
-    const size_t rows = 9;
+    const size_t rows = on_track ? 10 : 9;
     for (size_t i = 0; i < rows; ++i) {
         const int y = row_y + static_cast<int>(i) * row_step;
         drawText(px + 14, y, keys[i], COLOR_YELLOW);
@@ -1549,12 +1614,21 @@ bool SatPage::handleInput(AppKeyCode key) {
             case APPKEY_L:
                 view_ = View::Track;
                 return true;
+            case APPKEY_U:
+                if (!lrpt_path_.empty()) {
+                    std::remove(lrpt_path_.c_str());
+                    lrpt_path_.clear();
+                    lrpt_status_ = "IQ RECORDING DELETED";
+                    lrpt_status_until_ = std::time(nullptr) + 5.0;
+                }
+                return true;
             case APPKEY_H:
                 help_ = true;
                 return true;
             case APPKEY_T:
             case APPKEY_ENTER:
             case APPKEY_ESC:
+                lrpt_waiting_ = false;
                 stopTracking();
                 view_ = View::List;
                 return true;
@@ -1565,12 +1639,18 @@ bool SatPage::handleInput(AppKeyCode key) {
     if (view_ == View::Track) {
         switch (key) {
             case APPKEY_T:
-                if (!tracking_ && !track_error_.empty()) {
+                if (lrpt_waiting_) {
+                    lrpt_waiting_ = false;
+                    view_ = View::List;
+                } else if (!tracking_ && !track_error_.empty()) {
                     startTracking();
                 } else {
                     stopTracking();
                     view_ = View::Sky;
                 }
+                return true;
+            case APPKEY_U:
+                if (lrpt_mode_ && tracking_) discardLrptRecording(true);
                 return true;
             case APPKEY_ENTER:
                 stopTracking();
@@ -1634,6 +1714,7 @@ bool SatPage::handleInput(AppKeyCode key) {
                 freq_input_.clear();
                 return handleInput(key);
             case APPKEY_ESC:
+                lrpt_waiting_ = false;
                 stopTracking();
                 view_ = View::List;
                 return true;

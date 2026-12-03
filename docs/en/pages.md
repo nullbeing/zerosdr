@@ -636,6 +636,7 @@ config file, and choosing a table entry also stores it.
 |-----|--------|
 | `T` / `Enter` | Stop tracking and release the dongle |
 | `L` | Track: open the LRPT image; image: back to the track |
+| `U` | Track: discard the LRPT recording (no decode); image: delete the kept IQ |
 | `D` | Demodulation: NFM 12.5 kHz → USB 2.7 kHz → AM 10 kHz |
 | `P` | Doppler correction on/off (tunes every 1 s in ≥40 Hz steps) |
 | `Space` | Mute / unmute |
@@ -664,7 +665,12 @@ come from the Meteor-M satellites as **LRPT**, a digital QPSK signal. The SAT
 catalogue includes the `weather` group, so Meteor-M2 3/4 (137.900 MHz) appear
 next to the amateur birds.
 
-Pressing `T` on a Meteor pass records the raw 8-bit IQ at 288 ksps into
+Pressing `T` before the pass does not record noise: the page waits, shows the
+AOS countdown and starts automatically 20 seconds before AOS (a pass that is
+already over is refused). During or after the recording `U` discards it
+without running SatDump.
+
+The raw 8-bit IQ at 288 ksps is written into
 `~/.local/share/zerosdr/lrpt/<satellite>_<date>_<time>.cs8` (about 350 MB for a
 ten-minute pass). The track screen shows `LRPT REC` and the file size; audio is
 not used.
@@ -683,8 +689,10 @@ true; a silent pass keeps its file so it can be decoded again or copied to a
 PC. On the Zero 2W the decode takes a while (SatDump is CPU heavy); the page
 keeps running while it works.
 
-- A 137 MHz turnstile, V-dipole or QFH is recommended; the vertical whip works
-  only on strong passes.
+- A 137 MHz turnstile, V-dipole or QFH is recommended. A 2 m/70 cm vertical or
+  a 50 cm telescopic whip can work on high passes (the satellite is circularly
+  polarised, so a linear antenna loses ~3 dB and fades); the YouLoop HF loop is
+  not suitable at 137 MHz.
 - `satdump` is a Recommends of the package; without it the page still records,
   and the same command can be run on a PC.
 - The LRPT image is the raw RGB composite (no map overlay yet).

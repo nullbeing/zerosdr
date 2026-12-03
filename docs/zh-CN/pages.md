@@ -425,6 +425,7 @@ MHz，按 `Enter`。频率按卫星保存在配置文件的 `sat.frequencies` �
 |---|---|
 | `T` / `Enter` | 停止跟踪并释放电视棒 |
 | `L` | 跟踪页打开 LRPT 图像；图像页返回跟踪 |
+| `U` | 跟踪页丢弃本次 LRPT 录制（不解码）；图像页删除保留的 IQ |
 | `D` | 解调模式：NFM 12.5 kHz → USB 2.7 kHz → AM 10 kHz |
 | `P` | 多普勒修正开关（每秒最多一次，偏移 ≥40 Hz 才重调） |
 | `Space` | 静音 / 取消静音 |
@@ -449,7 +450,11 @@ NOAA 的 APT 业务已于 2025 年 8 月全部停止；现在 137 MHz 的业余�
 Meteor-M 的 **LRPT**（数字 QPSK）。SAT 的星历表已合并 `weather` 组，Meteor-M2
 3/4（137.900 MHz）会和业余卫星一起出现在列表里。
 
-在 Meteor 过境时按 `T`，页面以 288 ksps 录制 8 位原始 IQ 到
+过境前按 `T` 不会白录噪声：页面进入等待，显示 AOS 倒计时，并在 AOS 前 20 秒
+自动开始录制（已经结束的过境会被拒绝）。录制中或结束后按 `U` 可直接丢弃，不跑
+SatDump。
+
+页面以 288 ksps 录制 8 位原始 IQ 到
 `~/.local/share/zerosdr/lrpt/<卫星>_<日期>_<时间>.cs8`（10 分钟约 350 MB）。跟踪页
 显示 `LRPT REC` 和文件大小，不使用音频。
 
@@ -465,7 +470,9 @@ satdump meteor_m2-x_lrpt baseband <file>.cs8 <outdir> \
 没有信号的过境会保留文件，方便重解或拷到电脑。Zero 2W 上解码较慢（SatDump 吃
 CPU），页面在解码期间仍可操作。
 
-- 建议用 137 MHz 的 turnstile、V 形偶极或 QFH 天线；普通垂直天线只在强过境时可用；
+- 建议用 137 MHz 的 turnstile、V 形偶极或 QFH；2m/70cm 垂直天线或 50 cm 拉杆
+  在强过境时也能用（卫星是圆极化，线极化天线约损失 3 dB 并会衰落）；YouLoop
+  这种 HF 小环不适合 137 MHz；
 - `satdump` 是安装包的 Recommends；没装也能录，之后在电脑上跑同样的命令；
 - LRPT 图是原始 RGB 合成图（暂无地图叠加）。
 

@@ -56,7 +56,7 @@ private:
     void predictAll(int keep_norad);
 
     void startTracking();
-    void stopTracking();
+    void stopTracking(bool decode = true);
     void trackAudioLoop();
     void applyDemodSettings();
     void setNominalFrequency(uint32_t hz);
@@ -70,6 +70,7 @@ private:
     void renderTrack();
     void renderImage();
     void startLrptDecode();
+    void discardLrptRecording(bool remove_output);
     void pollLrptDecode();
     bool loadLrptImage();
     void renderHelp();
@@ -155,6 +156,8 @@ private:
     std::string lrpt_path_;
     std::string lrpt_out_dir_;
     std::shared_ptr<std::atomic<int>> lrpt_decode_state_;
+    bool lrpt_waiting_ = false;
+    double lrpt_wait_until_ = 0.0;
     bool lrpt_decoding_ = false;
     double lrpt_decode_started_ = 0.0;
     std::vector<uint8_t> lrpt_image_;
