@@ -413,11 +413,11 @@ void SatPage::startTracking() {
     }
     nominal_hz_ = hz;
 
-    // LRPT: do not record hours of noise before the pass. Wait until 20 s
-    // before AOS and start automatically; a pass that is already over is
-    // ignored.
-    const bool force_now = std::getenv("ZEROSDR_LRPT_NOW") != nullptr;
-    if (lrpt_mode_ && has_pass_[selected_] && !force_now) {
+    // LRPT: open a live preview (spectrum/waterfall) right away, but start
+    // writing the IQ file only 20 s before AOS; a pass already over is
+    // refused.
+    lrpt_waiting_ = false;
+    if (lrpt_mode_ && has_pass_[selected_]) {
         const sat::Pass& pass = passes_[selected_];
         const double now = static_cast<double>(std::time(nullptr));
         if (now > pass.los + 30.0) {
@@ -428,44 +428,7 @@ void SatPage::startTracking() {
         if (now < pass.aos - 20.0) {
             lrpt_waiting_ = true;
             lrpt_wait_until_ = pass.aos - 20.0;
-            lrpt_status_ = "WAITING FOR AOS";
-            lrpt_status_until_ = 0.0;
-            view_ = View::Track;
-            std::cout << "SatPage: LRPT waiting for AOS" << std::endl;
-            return;
         }
-    }
-    lrpt_waiting_ = false;
-
-    // Meteor LRPT is recorded as raw IQ and decoded after the pass.
-    if (lrpt_mode_) {
-        const char* home = std::getenv("HOME");
-        const std::string base =
-            std::string(home ? home : ".") + "/.local/share/zerosdr/lrpt";
-        std::error_code ec;
-        std::filesystem::create_directories(base, ec);
-        std::string safe = sat_name;
-        for (char& c : safe) {
-            if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
-        }
-        char stamp[32];
-        const time_t now = std::time(nullptr);
-        struct tm local {};
-        localtime_r(&now, &local);
-        std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
-        lrpt_path_ = base + "/" + safe + "_" + stamp + ".cs8";
-        lrpt_out_dir_ = base + "/" + safe + "_" + stamp;
-        lrpt_file_.open(lrpt_path_, std::ios::binary | std::ios::trunc);
-        lrpt_bytes_.store(0);
-        lrpt_image_.clear();
-        lrpt_image_w_ = 0;
-        lrpt_image_h_ = 0;
-        if (!lrpt_file_.is_open()) {
-            track_error_ = "CANNOT CREATE IQ FILE";
-            view_ = View::Track;
-            return;
-        }
-        std::cout << "SatPage: LRPT recording to " << lrpt_path_ << std::endl;
     }
 
     // Take the dongle from the SDR page or readsb and open our own capture.
@@ -476,10 +439,6 @@ void SatPage::startTracking() {
 
     if (!sdr_.init(0)) {
         track_error_ = "RTL-SDR NOT AVAILABLE";
-        if (lrpt_mode_) {
-            lrpt_file_.close();
-            std::remove(lrpt_path_.c_str());
-        }
         view_ = View::Track;
         return;
     }
@@ -494,10 +453,6 @@ void SatPage::startTracking() {
     if (!sdr_.startCapture()) {
         track_error_ = "CANNOT START CAPTURE";
         sdr_.close();
-        if (lrpt_mode_) {
-            lrpt_file_.close();
-            std::remove(lrpt_path_.c_str());
-        }
         view_ = View::Track;
         return;
     }
@@ -505,6 +460,16 @@ void SatPage::startTracking() {
 
     if (lrpt_mode_) {
         audio_ok_ = false;
+        if (!lrpt_waiting_ && !openLrptFile()) {
+            track_error_ = "CANNOT CREATE IQ FILE";
+            sdr_.stopCapture();
+            sdr_.close();
+            view_ = View::Track;
+            return;
+        }
+        if (lrpt_waiting_) {
+            std::cout << "SatPage: LRPT preview until AOS" << std::endl;
+        }
     } else {
         // Re-open the PCM so a stream left idle by the SDR page starts clean.
         audio_ok_ = true;
@@ -537,8 +502,10 @@ void SatPage::stopTracking(bool decode) {
     if (lrpt_mode_) {
         if (lrpt_file_.is_open()) lrpt_file_.close();
         if (!decode) {
-            lrpt_status_ = "RECORDING DISCARDED";
-            lrpt_status_until_ = std::time(nullptr) + 5.0;
+            if (lrpt_bytes_.load() > 200000) {
+                lrpt_status_ = "RECORDING DISCARDED";
+                lrpt_status_until_ = std::time(nullptr) + 5.0;
+            }
         } else if (lrpt_bytes_.load() > 200000) {
             startLrptDecode();
         } else {
@@ -649,8 +616,14 @@ void SatPage::update(float delta_time) {
         }
     }
     if (lrpt_waiting_ && now >= lrpt_wait_until_) {
-        lrpt_waiting_ = false;
-        startTracking();
+        if (openLrptFile()) {
+            lrpt_waiting_ = false;
+        } else {
+            track_error_ = "CANNOT CREATE IQ FILE";
+            lrpt_waiting_ = false;
+            stopTracking(false);
+            view_ = View::Track;
+        }
     }
     if (tracking_ && lrpt_mode_ && has_pass_[selected_]) {
         const sat::Pass& pass = passes_[selected_];
@@ -930,7 +903,7 @@ void SatPage::render() {
         drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
     } else if (view_ == View::Image) {
         drawBarRight(13, "L TRACK  T STOP", COLOR_ADSB_STATUSBAR_TEXT);
-    } else if (view_ == View::Track && lrpt_mode_ && !lrpt_waiting_ &&
+    } else if (view_ == View::Track && lrpt_mode_ &&
                has_pass_[selected_]) {
         const sat::Pass& pass = passes_[selected_];
         const double now = static_cast<double>(std::time(nullptr));
@@ -973,7 +946,8 @@ void SatPage::render() {
         }
     } else if (view_ == View::Track && lrpt_mode_) {
         if (lrpt_waiting_) {
-            std::snprintf(bottom, sizeof(bottom), "T / ESC cancel");
+            std::snprintf(bottom, sizeof(bottom),
+                          "PREVIEW   T / ESC cancel");
         } else if (!lrpt_status_.empty() &&
                    std::time(nullptr) < lrpt_status_until_) {
             std::snprintf(bottom, sizeof(bottom), "%s", lrpt_status_.c_str());
@@ -1268,20 +1242,6 @@ void SatPage::renderSky() {
     }
     drawText8(6, 22, name.c_str(), COLOR_WHITE);
 
-    if (lrpt_waiting_) {
-        char line[48];
-        const double now = static_cast<double>(std::time(nullptr));
-        const double to_aos = std::max(0.0, lrpt_wait_until_ - now + 20.0);
-        char in[16];
-        formatIn(to_aos, in, sizeof(in));
-        drawText(6, 60, "LRPT WAITING FOR AOS", COLOR_TEXT_BRIGHT);
-        std::snprintf(line, sizeof(line), "AOS IN %s", in);
-        drawText(6, 80, line, COLOR_YELLOW);
-        drawText(6, 104, "Recording starts 20 s before AOS", COLOR_TEXT_DIM);
-        drawText(6, 122, "T / ESC cancel", COLOR_TEXT_DIM);
-        return;
-    }
-
     char line[64];
     char freq[24];
     const bool big_font = ensureFreqFont();
@@ -1334,6 +1294,15 @@ void SatPage::renderSky() {
         std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
                       last_az_, last_el_, range_km_);
         drawText(6, 134, line, COLOR_TEXT_BRIGHT);
+        char tag[16];
+        if (lrpt_waiting_) {
+            std::snprintf(tag, sizeof(tag), "PREVIEW");
+        } else {
+            std::snprintf(tag, sizeof(tag), "REC %.1f MB",
+                          lrpt_bytes_.load() / (1024.0 * 1024.0));
+        }
+        drawText(318 - static_cast<int>(std::strlen(tag)) * 7, 134, tag,
+                 lrpt_waiting_ ? COLOR_YELLOW : COLOR_TEXT_DIM);
 
         const int lvl = level_db_.load();
         drawText(6, 144, "LVL", COLOR_TEXT_DIM);
@@ -1608,6 +1577,40 @@ bool SatPage::loadLrptImage() {
     return true;
 }
 
+bool SatPage::openLrptFile() {
+    if (catalog_.satellites.empty()) return false;
+    const std::string sat_name =
+        catalog_.satellites[(size_t)selected_].name();
+    const char* home = std::getenv("HOME");
+    const std::string base =
+        std::string(home ? home : ".") + "/.local/share/zerosdr/lrpt";
+    std::error_code ec;
+    std::filesystem::create_directories(base, ec);
+    std::string safe = sat_name;
+    for (char& c : safe) {
+        if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+    }
+    char stamp[32];
+    const time_t now = std::time(nullptr);
+    struct tm local {};
+    localtime_r(&now, &local);
+    std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
+    lrpt_path_ = base + "/" + safe + "_" + stamp + ".cs8";
+    lrpt_out_dir_ = base + "/" + safe + "_" + stamp;
+    lrpt_file_.open(lrpt_path_, std::ios::binary | std::ios::trunc);
+    lrpt_bytes_.store(0);
+    lrpt_image_.clear();
+    lrpt_image_w_ = 0;
+    lrpt_image_h_ = 0;
+    if (!lrpt_file_.is_open()) {
+        lrpt_path_.clear();
+        lrpt_out_dir_.clear();
+        return false;
+    }
+    std::cout << "SatPage: LRPT recording to " << lrpt_path_ << std::endl;
+    return true;
+}
+
 void SatPage::startLrptDecode() {
     lrpt_status_.clear();
     if (lrpt_path_.empty() || lrpt_bytes_.load() < 200000) {
@@ -1815,8 +1818,13 @@ bool SatPage::handleInput(AppKeyCode key) {
             case APPKEY_T:
             case APPKEY_ENTER:
             case APPKEY_ESC:
-                lrpt_waiting_ = false;
-                stopTracking();
+                if (lrpt_waiting_) {
+                    lrpt_waiting_ = false;
+                    stopTracking(false);
+                    lrpt_status_.clear();
+                } else {
+                    stopTracking();
+                }
                 view_ = View::List;
                 return true;
             default:
@@ -1828,6 +1836,8 @@ bool SatPage::handleInput(AppKeyCode key) {
             case APPKEY_T:
                 if (lrpt_waiting_) {
                     lrpt_waiting_ = false;
+                    stopTracking(false);
+                    lrpt_status_.clear();
                     view_ = View::List;
                 } else if (!tracking_ && !track_error_.empty()) {
                     startTracking();
@@ -1901,8 +1911,13 @@ bool SatPage::handleInput(AppKeyCode key) {
                 freq_input_.clear();
                 return handleInput(key);
             case APPKEY_ESC:
-                lrpt_waiting_ = false;
-                stopTracking();
+                if (lrpt_waiting_) {
+                    lrpt_waiting_ = false;
+                    stopTracking(false);
+                    lrpt_status_.clear();
+                } else {
+                    stopTracking();
+                }
                 view_ = View::List;
                 return true;
             default:

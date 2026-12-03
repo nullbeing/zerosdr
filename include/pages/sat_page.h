@@ -72,6 +72,7 @@ private:
     void renderLrptSpectrum();
     void updateLrptWaterfall();
     void renderImage();
+    bool openLrptFile();
     void startLrptDecode();
     void discardLrptRecording(bool remove_output);
     void pollLrptDecode();

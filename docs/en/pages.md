@@ -666,18 +666,21 @@ come from the Meteor-M satellites as **LRPT**, a digital QPSK signal. The SAT
 catalogue includes the `weather` group, so Meteor-M2 3/4 (137.900 MHz) appear
 next to the amateur birds.
 
-Pressing `T` before the pass does not record noise: the page waits, shows the
-AOS countdown and starts automatically 20 seconds before AOS (a pass that is
-already over is refused). During or after the recording `U` discards it
-without running SatDump.
+Pressing `T` before the pass does not record noise: it opens a live preview of
+the band (spectrum, waterfall, `LVL` and the AOS countdown), tagged `PREVIEW`
+in the status line, so the antenna and the receiver can be checked while the
+satellite is still below the horizon. No IQ file exists yet; the recording
+starts by itself 20 seconds before AOS (a pass that is already over is
+refused). `T` or `ESC` cancels the preview and releases the dongle. During or
+after the recording `U` discards it without running SatDump.
 
 The raw 8-bit IQ at 288 ksps is written into
 `~/.local/share/zerosdr/lrpt/<satellite>_<date>_<time>.cs8` (about 350 MB for a
 ten-minute pass). The track screen shows `LRPT REC` and the file size; audio is
 not used.
 
-While recording, the track screen shows a live ±144 kHz spectrum and waterfall
-around the tuned frequency, plus the `LVL` meter in dBFS with a peak marker and
+Both in the preview and while recording the track screen shows a live ±144 kHz
+spectrum and waterfall around the tuned frequency, plus the `LVL` meter in dBFS with a peak marker and
 the AOS/LOS countdown in the top-right corner. The LRPT signal appears as a
 wide hump in the spectrum and a bright band in the waterfall; a flat noise
 floor means the antenna or the pass is not delivering signal.
