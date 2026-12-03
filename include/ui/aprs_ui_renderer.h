@@ -3,6 +3,7 @@
 
 #include "aprs/aprs_store.h"
 #include "ui/base_ui_renderer.h"
+#include "ui/ttf_text.h"
 
 #include <cstdint>
 #include <vector>
@@ -53,6 +54,10 @@ public:
     int getTextWidth(const char* text) const override;
 
     void drawSmallText(int x, int y, const char* text, uint16_t color);
+    // DejaVu Sans Mono Bold 12 px, the same anti-aliased face as the ADSB
+    // top bar; used by the list and the title bar.
+    void drawListText(int x, int baseline, const char* text, uint16_t color);
+    int listTextWidth(const char* text) const;
     int smallTextWidth(const char* text) const;
 
     uint16_t backgroundColor() const { return theme_.bg; }
@@ -71,11 +76,15 @@ private:
         uint16_t status_text;
     };
 
+    mutable TtfText list_font_;
+    mutable bool list_font_loaded_ = false;
+
     void renderStatusBar(uint64_t total_packets, float packets_per_minute,
                          int gain_tenths, bool agc, size_t stations,
                          uint32_t frequency);
     void renderStatsBar(uint64_t total_packets, size_t stations,
                         int gain_tenths, bool agc, const char* hint);
+    void ensureListFont() const;
     void renderTrackPlot(const aprs::StationState& station, int x, int y,
                          int w, int h, MapBackground* map,
                          double center_lat, double center_lon,

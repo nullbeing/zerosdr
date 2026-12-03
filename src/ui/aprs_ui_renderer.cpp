@@ -201,32 +201,57 @@ int AprsUIRenderer::smallTextWidth(const char* text) const {
                 : 0;
 }
 
+void AprsUIRenderer::ensureListFont() const {
+    if (!list_font_loaded_) {
+        list_font_loaded_ = true;
+        loadDefaultUiFont(list_font_, 12);
+    }
+}
+
+void AprsUIRenderer::drawListText(int x, int baseline, const char* text,
+                                  uint16_t color) {
+    if (!text) return;
+    ensureListFont();
+    if (list_font_.valid()) {
+        list_font_.draw(fb_, x, baseline, text, color);
+    } else {
+        drawText(x, baseline - 12, text, color);
+    }
+}
+
+int AprsUIRenderer::listTextWidth(const char* text) const {
+    if (!text) return 0;
+    ensureListFont();
+    if (list_font_.valid()) return list_font_.textWidth(text);
+    return getTextWidth(text);
+}
+
 void AprsUIRenderer::renderStatusBar(uint64_t total_packets,
                                      float packets_per_minute,
                                      int gain_tenths, bool agc,
                                      size_t stations, uint32_t frequency) {
     fb_.fillRect(0, 0, kScreenWidth, 20, theme_.status_bg);
 
-    drawText(2, 2, "APRS", theme_.status_text);
+    drawListText(2, 14, "APRS", theme_.status_text);
 
     char buffer[32];
     formatFrequency(frequency, buffer, sizeof(buffer));
-    drawText(46, 2, buffer, theme_.dim);
-    drawText(112, 2, "RX", theme_.accent);
+    drawListText(46, 14, buffer, theme_.dim);
+    drawListText(112, 14, "RX", theme_.accent);
 
     std::snprintf(buffer, sizeof(buffer), "%zu STA", stations);
-    drawText(138, 2, buffer, theme_.text);
+    drawListText(138, 14, buffer, theme_.text);
 
     std::snprintf(buffer, sizeof(buffer), "%.1f/M", packets_per_minute);
-    drawText(194, 2, buffer, theme_.dim);
+    drawListText(194, 14, buffer, theme_.dim);
 
     if (agc) {
         std::snprintf(buffer, sizeof(buffer), "AUTO");
     } else {
         std::snprintf(buffer, sizeof(buffer), "%.1fDB", gain_tenths / 10.0f);
     }
-    const int width = getTextWidth(buffer);
-    drawText(kScreenWidth - width - 2, 2, buffer, theme_.status_text);
+    const int width = listTextWidth(buffer);
+    drawListText(kScreenWidth - width - 2, 14, buffer, theme_.status_text);
     (void)total_packets;
 
     fb_.fillRect(0, 19, kScreenWidth, 1, theme_.grid);
@@ -258,12 +283,12 @@ void AprsUIRenderer::renderList(
                     stations.size(), frequency);
 
     fb_.fillRect(0, 20, kScreenWidth, 18, theme_.panel);
-    drawText(2, 21, "CALL", theme_.dim);
-    drawText(86, 21, "TYP", theme_.dim);
-    drawText(120, 21, "KN", theme_.dim);
-    drawText(148, 21, "CRS", theme_.dim);
-    drawText(196, 21, "NM", theme_.dim);
-    drawText(252, 21, "AGE", theme_.dim);
+    drawListText(2, 33, "CALL", theme_.dim);
+    drawListText(86, 33, "TYP", theme_.dim);
+    drawListText(118, 33, "KN", theme_.dim);
+    drawListText(148, 33, "CRS", theme_.dim);
+    drawListText(196, 33, "NM", theme_.dim);
+    drawListText(252, 33, "AGE", theme_.dim);
     fb_.fillRect(0, 37, kScreenWidth, 1, theme_.grid);
 
     const int count = static_cast<int>(stations.size());
@@ -273,13 +298,13 @@ void AprsUIRenderer::renderList(
 
     if (count == 0) {
         const char* waiting = "WAITING FOR APRS";
-        drawText((kScreenWidth - getTextWidth(waiting)) / 2, 70, waiting,
-                 theme_.accent);
+        drawListText((kScreenWidth - listTextWidth(waiting)) / 2, 82,
+                     waiting, theme_.accent);
         char buffer[48];
         std::snprintf(buffer, sizeof(buffer), "%.3f MHZ NFM",
                       frequency / 1e6);
-        const int width = getTextWidth(buffer);
-        drawText((kScreenWidth - width) / 2, 92, buffer, theme_.dim);
+        const int width = listTextWidth(buffer);
+        drawListText((kScreenWidth - width) / 2, 104, buffer, theme_.dim);
     }
 
     for (int row = 0; row < kVisibleRows; ++row) {
@@ -311,28 +336,28 @@ void AprsUIRenderer::renderList(
 
         char buffer[24];
         std::snprintf(buffer, sizeof(buffer), "%.9s", station.callsign.c_str());
-        drawText(2, y, buffer, accent_color);
+        drawListText(2, y + 13, buffer, accent_color);
 
         std::snprintf(buffer, sizeof(buffer), "%s",
                       station.weather
                           ? "WX"
                           : aprs::symbolLabel(station.symbol_table,
                                               station.symbol));
-        drawText(86, y, buffer, text_color);
+        drawListText(86, y + 13, buffer, text_color);
 
         if (station.speed_knots >= 0.0f) {
             std::snprintf(buffer, sizeof(buffer), "%3.0f", station.speed_knots);
         } else {
             std::snprintf(buffer, sizeof(buffer), "  -");
         }
-        drawText(118, y, buffer, text_color);
+        drawListText(118, y + 13, buffer, text_color);
 
         if (station.course >= 0.0f) {
             std::snprintf(buffer, sizeof(buffer), "%03.0f", station.course);
         } else {
             std::snprintf(buffer, sizeof(buffer), "---");
         }
-        drawText(148, y, buffer, text_color);
+        drawListText(148, y + 13, buffer, text_color);
 
         if (station.distance_nm >= 0.0f) {
             if (station.distance_nm < 100.0f) {
@@ -345,10 +370,11 @@ void AprsUIRenderer::renderList(
         } else {
             std::snprintf(buffer, sizeof(buffer), "  --");
         }
-        drawText(196, y, buffer, text_color);
+        drawListText(196, y + 13, buffer, text_color);
 
         formatAge(now, station.last_seen, buffer, sizeof(buffer));
-        drawText(252, y, buffer, station.stale ? theme_.dim : text_color);
+        drawListText(252, y + 13, buffer,
+                     station.stale ? theme_.dim : text_color);
     }
 
     renderStatsBar(total_packets, stations.size(), gain_tenths, agc,
