@@ -569,7 +569,7 @@ Notes:
 ![Satellite pass list](../../images/sat-page.png)
 
 `Tab` → **SAT** (third row, after DAB+). The page downloads the Celestrak
-*amateur* TLE group over Wi-Fi, caches it in
+*amateur* and *weather* TLE groups over Wi-Fi, caches them in
 `~/.cache/zerosdr/tle/amateur.txt` and refreshes it once a day. Every satellite
 is propagated with the built-in near-Earth SGP4 (Vallado), and the list shows
 the next pass within 24 hours, soonest first: time to AOS (`now` while the
@@ -635,6 +635,7 @@ config file, and choosing a table entry also stores it.
 | Key | Action |
 |-----|--------|
 | `T` / `Enter` | Stop tracking and release the dongle |
+| `L` | Track: open the LRPT image; image: back to the track |
 | `D` | Demodulation: NFM 12.5 kHz → USB 2.7 kHz → AM 10 kHz |
 | `P` | Doppler correction on/off (tunes every 1 s in ≥40 Hz steps) |
 | `Space` | Mute / unmute |
@@ -655,6 +656,38 @@ config file, and choosing a table entry also stores it.
   even on noise; use `G` for a meaningful manual-gain reading.
 - GreenCube (IO-117) orbits at about 6000 km, so its passes can last an hour;
   most amateur birds are up for 8-15 minutes.
+
+### Meteor-M LRPT (weather images)
+
+The old NOAA APT service ended in August 2025; the 137 MHz weather images now
+come from the Meteor-M satellites as **LRPT**, a digital QPSK signal. The SAT
+catalogue includes the `weather` group, so Meteor-M2 3/4 (137.900 MHz) appear
+next to the amateur birds.
+
+Pressing `T` on a Meteor pass records the raw 8-bit IQ at 288 ksps into
+`~/.local/share/zerosdr/lrpt/<satellite>_<date>_<time>.cs8` (about 350 MB for a
+ten-minute pass). The track screen shows `LRPT REC` and the file size; audio is
+not used.
+
+When tracking stops (LOS, `T` or `ESC`) the page runs **SatDump** on the file:
+
+```
+satdump meteor_m2-x_lrpt baseband <file>.cs8 <outdir> \
+    --samplerate 288000 --baseband_format cu8
+```
+
+and opens the largest decoded image in the LRPT view (`L`). The image/JSON
+products stay in the out directory next to the recording. The recording is
+deleted only after an image has been produced, unless `sat.lrpt_keep_iq` is
+true; a silent pass keeps its file so it can be decoded again or copied to a
+PC. On the Zero 2W the decode takes a while (SatDump is CPU heavy); the page
+keeps running while it works.
+
+- A 137 MHz turnstile, V-dipole or QFH is recommended; the vertical whip works
+  only on strong passes.
+- `satdump` is a Recommends of the package; without it the page still records,
+  and the same command can be run on a PC.
+- The LRPT image is the raw RGB composite (no map overlay yet).
 
 ## Settings
 

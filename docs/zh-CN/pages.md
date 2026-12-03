@@ -370,7 +370,7 @@ Band III（174–240 MHz）国际段加中国/韩国偏移块，共 92 个 block
 ![卫星过境列表](../../images/sat-page.png)
 
 `Tab` → **SAT**（第三行，DAB+ 之后）。页面通过 Wi-Fi 下载 Celestrak 的
-*amateur* TLE 组，缓存到 `~/.cache/zerosdr/tle/amateur.txt`，每天自动更新一次。
+*amateur* 与 *weather* TLE 组，缓存到 `~/.cache/zerosdr/tle/amateur.txt`，每天自动更新一次。
 每颗卫星用内置的近地 SGP4（Vallado）推算，列表按最近过境排序，显示 24 小时内
 的下一次过境：距 AOS 的时间（过境进行中显示 `now`）、最高仰角和 AOS 方位。`*` 表示最高点时卫星被太阳
 照亮（夜空中可见）。
@@ -424,6 +424,7 @@ MHz，按 `Enter`。频率按卫星保存在配置文件的 `sat.frequencies` �
 | 按键 | 作用 |
 |---|---|
 | `T` / `Enter` | 停止跟踪并释放电视棒 |
+| `L` | 跟踪页打开 LRPT 图像；图像页返回跟踪 |
 | `D` | 解调模式：NFM 12.5 kHz → USB 2.7 kHz → AM 10 kHz |
 | `P` | 多普勒修正开关（每秒最多一次，偏移 ≥40 Hz 才重调） |
 | `Space` | 静音 / 取消静音 |
@@ -441,6 +442,32 @@ MHz，按 `Enter`。频率按卫星保存在配置文件的 `sat.frequencies` �
   切到手动增益；
 - GREENCUBE（IO-117）在约 6000 km 的中地球轨道，过境可长达一小时；大多数业余
   卫星只有 8-15 分钟。
+
+### Meteor-M LRPT 云图
+
+NOAA 的 APT 业务已于 2025 年 8 月全部停止；现在 137 MHz 的业余气象云图来自
+Meteor-M 的 **LRPT**（数字 QPSK）。SAT 的星历表已合并 `weather` 组，Meteor-M2
+3/4（137.900 MHz）会和业余卫星一起出现在列表里。
+
+在 Meteor 过境时按 `T`，页面以 288 ksps 录制 8 位原始 IQ 到
+`~/.local/share/zerosdr/lrpt/<卫星>_<日期>_<时间>.cs8`（10 分钟约 350 MB）。跟踪页
+显示 `LRPT REC` 和文件大小，不使用音频。
+
+停止跟踪（LOS、`T` 或 `ESC`）后，页面自动调用 **SatDump**：
+
+```
+satdump meteor_m2-x_lrpt baseband <file>.cs8 <outdir> \
+    --samplerate 288000 --baseband_format cu8
+```
+
+并把解出的最大一张图放进 LRPT 视图（`L`）。图像和 JSON 产品与录制文件在同一
+输出目录。只有在成功出图后才会删除录制文件（除非 `sat.lrpt_keep_iq` 为真）；
+没有信号的过境会保留文件，方便重解或拷到电脑。Zero 2W 上解码较慢（SatDump 吃
+CPU），页面在解码期间仍可操作。
+
+- 建议用 137 MHz 的 turnstile、V 形偶极或 QFH 天线；普通垂直天线只在强过境时可用；
+- `satdump` 是安装包的 Recommends；没装也能录，之后在电脑上跑同样的命令；
+- LRPT 图是原始 RGB 合成图（暂无地图叠加）。
 
 ## 设置
 

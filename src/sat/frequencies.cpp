@@ -13,50 +13,56 @@ namespace {
 struct Entry {
     const char* token;
     uint32_t hz;
-    bool usb;
+    int mode;
+    bool lrpt;
     const char* note;
 };
 
 // FM voice / APRS birds first, then the linear (SSB) transponders.
 constexpr Entry kTable[] = {
+    // --- Meteor-M LRPT weather satellites (digital, decoded by SatDump) ---
+    {"METEOR-M2 3", 137900000, 0, true, "LRPT"},
+    {"METEOR-M2 4", 137900000, 0, true, "LRPT"},
+    {"METEOR-M2 2", 137900000, 0, true, "LRPT"},
+    {"METEOR-M 2", 137100000, 0, true, "LRPT"},
     // --- FM ---
-    {"ISS", 145800000, false, "ISS voice/APRS"},
-    {"ZARYA", 145800000, false, "ISS voice/APRS"},
-    {"SO-50", 436795000, false, "FM"},
-    {"AO-91", 145960000, false, "FM"},
-    {"FOX-1B", 145960000, false, "FM"},
-    {"AO-92", 145880000, false, "FM"},
-    {"FOX-1D", 145880000, false, "FM"},
-    {"AO-85", 145980000, false, "FM"},
-    {"FOX-1A", 145980000, false, "FM"},
-    {"AO-27", 436795000, false, "FM"},
-    {"PO-101", 145900000, false, "FM/SSTV"},
-    {"DIWATA-2", 145900000, false, "FM/SSTV"},
-    {"TEVEL", 145970000, false, "FM"},
-    {"TEVEL2", 145970000, false, "FM"},
-    {"TEVEL3", 145970000, false, "FM"},
-    {"TEVEL4", 145970000, false, "FM"},
-    {"TEVEL5", 145970000, false, "FM"},
-    {"TEVEL6", 145970000, false, "FM"},
-    {"TEVEL7", 145970000, false, "FM"},
-    {"TEVEL8", 145970000, false, "FM"},
+    {"ISS", 145800000, 0, false, "ISS voice/APRS"},
+    {"ZARYA", 145800000, 0, false, "ISS voice/APRS"},
+    {"SO-50", 436795000, 0, false, "FM"},
+    {"AO-91", 145960000, 0, false, "FM"},
+    {"FOX-1B", 145960000, 0, false, "FM"},
+    {"AO-92", 145880000, 0, false, "FM"},
+    {"FOX-1D", 145880000, 0, false, "FM"},
+    {"AO-85", 145980000, 0, false, "FM"},
+    {"FOX-1A", 145980000, 0, false, "FM"},
+    {"AO-27", 436795000, 0, false, "FM"},
+    {"PO-101", 145900000, 0, false, "FM/SSTV"},
+    {"DIWATA-2", 145900000, 0, false, "FM/SSTV"},
+    {"TEVEL", 145970000, 0, false, "FM"},
+    {"TEVEL2", 145970000, 0, false, "FM"},
+    {"TEVEL3", 145970000, 0, false, "FM"},
+    {"TEVEL4", 145970000, 0, false, "FM"},
+    {"TEVEL5", 145970000, 0, false, "FM"},
+    {"TEVEL6", 145970000, 0, false, "FM"},
+    {"TEVEL7", 145970000, 0, false, "FM"},
+    {"TEVEL8", 145970000, 0, false, "FM"},
     // --- linear transponders (USB downlink) ---
-    {"AO-7", 145975000, true, "USB, mode B"},
-    {"FO-29", 435800000, true, "USB"},
-    {"JAS-2", 435800000, true, "USB"},
-    {"RS-44", 435610000, true, "USB"},
-    {"XW-2A", 145665000, true, "USB"},
-    {"XW-2B", 145725000, true, "USB"},
-    {"XW-2C", 145795000, true, "USB"},
-    {"XW-2D", 145860000, true, "USB"},
-    {"XW-2E", 145890000, true, "USB"},
-    {"XW-2F", 145940000, true, "USB"},
-    {"CAS-4A", 145855000, true, "USB"},
-    {"CAS-4B", 145910000, true, "USB"},
-    {"AO-73", 145935000, true, "USB telemetry"},
-    {"FUNCUBE-1", 145935000, true, "USB telemetry"},
-    {"EO-88", 145939000, true, "USB"},
-    {"NAYIF-1", 145939000, true, "USB"},
+    {"AO-7", 145975000, 1, false, "USB, mode B"},
+    {"FO-29", 435800000, 1, false, "USB"},
+    {"JAS-2", 435800000, 1, false, "USB"},
+    {"RS-44", 435610000, 1, false, "USB"},
+    {"XW-2A", 145665000, 1, false, "USB"},
+    {"XW-2B", 145725000, 1, false, "USB"},
+    {"XW-2C", 145795000, 1, false, "USB"},
+    {"XW-2D", 145860000, 1, false, "USB"},
+    {"XW-2E", 145890000, 1, false, "USB"},
+    {"XW-2F", 145940000, 1, false, "USB"},
+    {"CAS-4A", 145855000, 1, false, "USB"},
+    {"CAS-4B", 145910000, 1, false, "USB"},
+    {"AO-73", 145935000, 1, false, "USB telemetry"},
+    {"FUNCUBE-1", 145935000, 1, false, "USB telemetry"},
+    {"EO-88", 145939000, 1, false, "USB"},
+    {"NAYIF-1", 145939000, 1, false, "USB"},
 };
 
 bool isNameChar(char c) {
@@ -92,12 +98,18 @@ bool lookupDownlink(const std::string& name, Downlink& out) {
     for (const Entry& entry : kTable) {
         if (hasToken(up, entry.token)) {
             out.hz = entry.hz;
-            out.usb = entry.usb;
+            out.mode = entry.mode;
+            out.lrpt = entry.lrpt;
             out.note = entry.note;
             return true;
         }
     }
     return false;
+}
+
+bool isLrptBird(const std::string& name) {
+    Downlink downlink;
+    return lookupDownlink(name, downlink) && downlink.lrpt;
 }
 
 }  // namespace sat

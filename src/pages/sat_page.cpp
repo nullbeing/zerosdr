@@ -7,13 +7,20 @@
 #include "system_volume.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
+
+#include <unistd.h>
+
+#include "stb_image.h"
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -120,6 +127,7 @@ void SatPage::loadSatConfig() {
     gain_tenths_ = sat->value("gain_tenths", gain_tenths_);
     audio_agc_ = sat->value("audio_agc", audio_agc_);
     sky_heading_up_ = sat->value("heading_up", sky_heading_up_);
+    lrpt_keep_iq_ = sat->value("lrpt_keep_iq", lrpt_keep_iq_);
     demod_mode_ = std::max(0, std::min(2, demod_mode_));
 }
 
@@ -132,6 +140,7 @@ void SatPage::saveSatConfig() {
     sat["gain_tenths"] = gain_tenths_;
     sat["audio_agc"] = audio_agc_;
     sat["heading_up"] = sky_heading_up_;
+    sat["lrpt_keep_iq"] = lrpt_keep_iq_;
     if (nominal_hz_ > 0 && selected_ >= 0 &&
         selected_ < static_cast<int>(catalog_.satellites.size())) {
         sat["frequencies"][std::to_string(catalog_.satellites[(size_t)selected_].norad())] =
@@ -168,7 +177,9 @@ void SatPage::onEnter() {
     selected_ = 0;
     first_ = 0;
     refresh(false);
-    if (tle_age_days_ < 0.0 || tle_age_days_ > 1.0) startFetch();
+    if (!weather_loaded_ || tle_age_days_ < 0.0 || tle_age_days_ > 1.0) {
+        startFetch();
+    }
     if (compass_enabled_ && !imu_.available()) imu_.open();
     render();
 }
@@ -185,17 +196,48 @@ void SatPage::refresh(bool allow_fetch) {
         selected_ < static_cast<int>(catalog_.satellites.size())) {
         keep_norad = catalog_.satellites[(size_t)selected_].norad();
     }
+    sat::Catalog amateur;
+    sat::Catalog weather;
     std::string error;
-    if (!sat::loadCatalog("amateur", allow_fetch, catalog_, error)) {
+    std::string weather_error;
+    const bool ok_amateur =
+        sat::loadCatalog("amateur", allow_fetch, amateur, error);
+    const bool ok_weather =
+        sat::loadCatalog("weather", allow_fetch, weather, weather_error);
+    weather_loaded_ = ok_weather;
+    if (!ok_amateur && !ok_weather) {
         status_ = error;
         passes_.clear();
         has_pass_.clear();
         sunlit_.clear();
         return;
     }
+
+    catalog_ = sat::Catalog{};
+    catalog_.satellites = std::move(amateur.satellites);
+    for (auto& satellite : weather.satellites) {
+        bool duplicate = false;
+        for (const auto& known : catalog_.satellites) {
+            if (known.norad() == satellite.norad()) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) catalog_.satellites.push_back(std::move(satellite));
+    }
+    catalog_.updated_unix = (ok_amateur && ok_weather)
+        ? std::min(amateur.updated_unix, weather.updated_unix)
+        : (ok_amateur ? amateur.updated_unix : weather.updated_unix);
+    catalog_.fetched = amateur.fetched || weather.fetched;
+    std::cout << "SatPage: " << catalog_.satellites.size()
+              << " satellites (amateur + weather)" << std::endl;
+
     if (catalog_.fetched) {
         status_ = "TLE UPDATED";
         status_until_ = std::time(nullptr) + 5.0;
+    } else if (!ok_weather) {
+        status_ = "weather TLE missing";
+        status_until_ = std::time(nullptr) + 6.0;
     }
     tle_age_days_ = -1.0;
     if (catalog_.updated_unix > 0) {
@@ -212,8 +254,9 @@ void SatPage::startFetch() {
     status_until_ = 0.0;
     auto state = fetch_state_;
     std::thread([state]() {
-        const bool ok = sat::updateCatalog("amateur");
-        state->store(ok ? 2 : 3);
+        const bool amateur = sat::updateCatalog("amateur");
+        const bool weather = sat::updateCatalog("weather");
+        state->store((amateur || weather) ? 2 : 3);
     }).detach();
 }
 
@@ -277,6 +320,7 @@ void SatPage::setNominalFrequency(uint32_t hz) {
 }
 
 const char* SatPage::demodName() const {
+    if (lrpt_mode_) return "LRPT";
     switch (demod_mode_) {
         case 1: return "USB";
         case 2: return "AM";
@@ -323,11 +367,18 @@ void SatPage::startTracking() {
     if (catalog_.satellites.empty()) return;
     track_error_.clear();
 
+    const std::string sat_name =
+        catalog_.satellites[(size_t)selected_].name();
+    lrpt_mode_ = sat::isLrptBird(sat_name);
+    // A decode from a previous pass may still be running; its files are in
+    // the old directory, so detach it from this session's state.
+    lrpt_decoding_ = false;
+    lrpt_decode_state_.reset();
+
     uint32_t hz = 0;
     if (!savedFrequency(hz)) {
         sat::Downlink downlink;
-        if (!sat::lookupDownlink(catalog_.satellites[(size_t)selected_].name(),
-                                 downlink)) {
+        if (!sat::lookupDownlink(sat_name, downlink)) {
             freq_editing_ = true;
             start_after_edit_ = true;
             freq_input_.clear();
@@ -336,11 +387,42 @@ void SatPage::startTracking() {
             return;
         }
         hz = downlink.hz;
-        demod_mode_ = downlink.usb ? 1 : 0;
+        demod_mode_ = downlink.mode;
         nominal_hz_ = hz;
         saveSatConfig();  // remember the table value for this satellite
     }
     nominal_hz_ = hz;
+
+    // Meteor LRPT is recorded as raw IQ and decoded after the pass.
+    if (lrpt_mode_) {
+        const char* home = std::getenv("HOME");
+        const std::string base =
+            std::string(home ? home : ".") + "/.local/share/zerosdr/lrpt";
+        std::error_code ec;
+        std::filesystem::create_directories(base, ec);
+        std::string safe = sat_name;
+        for (char& c : safe) {
+            if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+        }
+        char stamp[32];
+        const time_t now = std::time(nullptr);
+        struct tm local {};
+        localtime_r(&now, &local);
+        std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
+        lrpt_path_ = base + "/" + safe + "_" + stamp + ".cs8";
+        lrpt_out_dir_ = base + "/" + safe + "_" + stamp;
+        lrpt_file_.open(lrpt_path_, std::ios::binary | std::ios::trunc);
+        lrpt_bytes_.store(0);
+        lrpt_image_.clear();
+        lrpt_image_w_ = 0;
+        lrpt_image_h_ = 0;
+        if (!lrpt_file_.is_open()) {
+            track_error_ = "CANNOT CREATE IQ FILE";
+            view_ = View::Track;
+            return;
+        }
+        std::cout << "SatPage: LRPT recording to " << lrpt_path_ << std::endl;
+    }
 
     // Take the dongle from the SDR page or readsb and open our own capture.
     if (sdr_.isCapturing()) sdr_.stopCapture();
@@ -350,10 +432,15 @@ void SatPage::startTracking() {
 
     if (!sdr_.init(0)) {
         track_error_ = "RTL-SDR NOT AVAILABLE";
+        if (lrpt_mode_) {
+            lrpt_file_.close();
+            std::remove(lrpt_path_.c_str());
+        }
         view_ = View::Track;
         return;
     }
-    sdr_.setSampleRate(kTrackSampleRate);
+    const uint32_t capture_rate = lrpt_mode_ ? 288000u : kTrackSampleRate;
+    sdr_.setSampleRate(capture_rate);
     applied_hz_ = dopplerFrequency(static_cast<double>(std::time(nullptr)));
     if (applied_hz_ == 0) applied_hz_ = nominal_hz_;
     sdr_.setFrequency(applied_hz_);
@@ -363,20 +450,28 @@ void SatPage::startTracking() {
     if (!sdr_.startCapture()) {
         track_error_ = "CANNOT START CAPTURE";
         sdr_.close();
+        if (lrpt_mode_) {
+            lrpt_file_.close();
+            std::remove(lrpt_path_.c_str());
+        }
         view_ = View::Track;
         return;
     }
     sdr_.flushBuffer();
 
-    // Re-open the PCM so a stream left idle by the SDR page starts clean.
-    audio_ok_ = true;
-    if (audio_.isOpen()) audio_.close(false);
-    if (!audio_.init("default", 48000, 1)) audio_ok_ = false;
-    const int percent = systemVolumeRefresh();
-    if (percent >= 0) volume_ = static_cast<float>(percent) / 100.0f;
+    if (lrpt_mode_) {
+        audio_ok_ = false;
+    } else {
+        // Re-open the PCM so a stream left idle by the SDR page starts clean.
+        audio_ok_ = true;
+        if (audio_.isOpen()) audio_.close(false);
+        if (!audio_.init("default", 48000, 1)) audio_ok_ = false;
+        const int percent = systemVolumeRefresh();
+        if (percent >= 0) volume_ = static_cast<float>(percent) / 100.0f;
 
-    demod_.setSampleRate(kTrackSampleRate);
-    applyDemodSettings();
+        demod_.setSampleRate(kTrackSampleRate);
+        applyDemodSettings();
+    }
     audio_muted_.store(false);
     level_.store(0);
 
@@ -385,28 +480,35 @@ void SatPage::startTracking() {
     tracking_ = true;
     view_ = View::Track;
     last_doppler_ = static_cast<double>(std::time(nullptr));
-    std::cout << "SatPage: tracking " << catalog_.satellites[(size_t)selected_].name()
-              << " at " << nominal_hz_ / 1000 << " kHz (" << demodName() << ")"
+    std::cout << "SatPage: tracking " << sat_name << " at "
+              << nominal_hz_ / 1000 << " kHz (" << demodName() << ")"
               << std::endl;
 }
-
 void SatPage::stopTracking() {
     if (!track_running_.exchange(false)) {
         tracking_ = false;
         return;
     }
     if (track_thread_.joinable()) track_thread_.join();
+    if (lrpt_mode_) {
+        if (lrpt_file_.is_open()) lrpt_file_.close();
+        if (lrpt_bytes_.load() > 200000) {
+            startLrptDecode();
+        } else {
+            lrpt_status_ = "NO IQ RECORDED";
+            lrpt_status_until_ = std::time(nullptr) + 5.0;
+        }
+    }
     if (sdr_.isCapturing()) sdr_.stopCapture();
     sdr_.close();
     tracking_ = false;
     level_.store(0);
     std::cout << "SatPage: tracking stopped" << std::endl;
 }
-
 void SatPage::trackAudioLoop() {
     std::vector<uint8_t> iq_samples;
     std::vector<int16_t> pcm_samples;
-    const size_t chunk_samples = kTrackSampleRate / 20;  // ~25 ms
+    const size_t chunk_samples = lrpt_mode_ ? 28800 : kTrackSampleRate / 20;
 
     while (track_running_.load()) {
         if (!sdr_.getLatestSamples(iq_samples, chunk_samples)) {
@@ -429,16 +531,28 @@ void SatPage::trackAudioLoop() {
             level_.store((level_.load() * 3 + pct) / 4);
         }
 
-        if (audio_muted_.load() || !audio_.isOpen()) continue;
+        if (lrpt_mode_) {
+            if (lrpt_file_.is_open()) {
+                lrpt_file_.write(
+                    reinterpret_cast<const char*>(iq_samples.data()),
+                    static_cast<std::streamsize>(iq_samples.size()));
+                lrpt_bytes_.fetch_add(iq_samples.size());
+            }
+            continue;
+        }
+
+        const bool muted = audio_muted_.load();
+        if (muted) continue;
 
         {
             std::lock_guard<std::mutex> lock(demod_mutex_);
             demod_.demodulate(iq_samples, pcm_samples);
         }
-        if (!pcm_samples.empty()) audio_.write(pcm_samples);
+        if (!muted && audio_.isOpen() && !pcm_samples.empty()) {
+            audio_.write(pcm_samples);
+        }
     }
 }
-
 void SatPage::onVolumeChanged(int percent) {
     if (percent < 0) return;
     volume_ = static_cast<float>(percent) / 100.0f;
@@ -467,6 +581,17 @@ void SatPage::update(float delta_time) {
     if (status_until_ > 0.0 && now >= status_until_) {
         status_.clear();
         status_until_ = 0.0;
+    }
+    if (tracking_ && lrpt_mode_ && has_pass_[selected_]) {
+        const sat::Pass& pass = passes_[selected_];
+        if (now > pass.los + 5.0) {
+            stopTracking();
+        }
+    }
+    pollLrptDecode();
+    if (lrpt_status_until_ > 0.0 && now >= lrpt_status_until_) {
+        lrpt_status_.clear();
+        lrpt_status_until_ = 0.0;
     }
     if (compass_enabled_ && imu_.available()) imu_.update(delta_time);
     if (view_ == View::Sky) {
@@ -699,6 +824,19 @@ void SatPage::render() {
                       age.c_str());
     } else if (view_ == View::Sky) {
         std::snprintf(bar, sizeof(bar), "SKY %d  %s", count, age.c_str());
+    } else if (view_ == View::Image) {
+        std::string name;
+        if (selected_ >= 0 &&
+            selected_ < static_cast<int>(catalog_.satellites.size())) {
+            name = catalog_.satellites[(size_t)selected_].name();
+        }
+        if (!lrpt_image_.empty()) {
+            std::snprintf(bar, sizeof(bar), "LRPT  %s  %dx%d", name.c_str(),
+                          lrpt_image_w_, lrpt_image_h_);
+        } else {
+            std::snprintf(bar, sizeof(bar), "LRPT  %s  %s", name.c_str(),
+                          lrpt_decoding_ ? "DECODING..." : "NO IMAGE");
+        }
     } else {
         std::snprintf(bar, sizeof(bar), "TRACK  %s  %s", age.c_str(),
                       demodName());
@@ -720,12 +858,15 @@ void SatPage::render() {
             std::snprintf(hint, sizeof(hint), "NORTH  I: HEADING");
         }
         drawBarRight(13, hint, COLOR_ADSB_STATUSBAR_TEXT);
+    } else if (view_ == View::Image) {
+        drawBarRight(13, "L TRACK  T STOP", COLOR_ADSB_STATUSBAR_TEXT);
     }
 
     switch (view_) {
         case View::List: renderList(); break;
         case View::Sky: renderSky(); break;
         case View::Track: renderTrack(); break;
+        case View::Image: renderImage(); break;
     }
     if (help_) renderHelp();
 
@@ -737,7 +878,21 @@ void SatPage::render() {
     }
     fb_.fillRect(0, kStatsY, w, kStatsH, COLOR_ADSB_STATUSBAR_BG);
     char bottom[80];
-    if (freq_editing_ && view_ != View::Track) {
+    if (view_ == View::Image) {
+        if (!lrpt_status_.empty() && std::time(nullptr) < lrpt_status_until_) {
+            std::snprintf(bottom, sizeof(bottom), "%s", lrpt_status_.c_str());
+        } else {
+            std::snprintf(bottom, sizeof(bottom),
+                          "L track   T stop");
+        }
+    } else if (view_ == View::Track && lrpt_mode_) {
+        if (!lrpt_status_.empty() && std::time(nullptr) < lrpt_status_until_) {
+            std::snprintf(bottom, sizeof(bottom), "%s", lrpt_status_.c_str());
+        } else {
+            std::snprintf(bottom, sizeof(bottom),
+                          "T stop   L image   H help");
+        }
+    } else if (freq_editing_ && view_ != View::Track) {
         std::snprintf(bottom, sizeof(bottom), "FREQ %s_ MHz   ENTER ok  ESC back",
                       freq_input_.c_str());
     } else if (view_ == View::List) {
@@ -1080,7 +1235,10 @@ void SatPage::renderSky() {
         drawText(6, 88, line, COLOR_TEXT_DIM);
 
         const int gain_db = gain_tenths_ / 10;
-        if (gain_tenths_ % 10) {
+        if (lrpt_mode_) {
+            const double mb = lrpt_bytes_.load() / (1024.0 * 1024.0);
+            std::snprintf(line, sizeof(line), "LRPT REC  %.1f MB", mb);
+        } else if (gain_tenths_ % 10) {
             std::snprintf(line, sizeof(line), "%s %s G%d.%d V%d%%%s",
                           demodName(), agc_ ? "AGC" : "MAN", gain_db,
                           gain_tenths_ % 10,
@@ -1141,6 +1299,141 @@ void SatPage::renderSky() {
         }
     }
 }
+void SatPage::renderImage() {
+    const int top = kStatusH;
+    const int bottom = kStatsY;
+    if (lrpt_image_.empty()) {
+        drawText(6, 62, lrpt_decoding_ ? "DECODING LRPT..." : "NO LRPT IMAGE",
+                 COLOR_TEXT_DIM);
+        drawText(6, 80, "Record a Meteor pass, then wait",
+                 COLOR_TEXT_DIM);
+        return;
+    }
+
+    const int avail_w = 320;
+    const int avail_h = bottom - top;
+    const float scale = std::min(
+        static_cast<float>(avail_w) / lrpt_image_w_,
+        static_cast<float>(avail_h) / lrpt_image_h_);
+    const int dst_w = std::max(1, static_cast<int>(lrpt_image_w_ * scale));
+    const int dst_h = std::max(1, static_cast<int>(lrpt_image_h_ * scale));
+    const int ox = (avail_w - dst_w) / 2;
+    const int oy = top + (avail_h - dst_h) / 2;
+    for (int y = 0; y < dst_h; ++y) {
+        const int sy =
+            std::min(lrpt_image_h_ - 1, static_cast<int>(y / scale));
+        for (int x = 0; x < dst_w; ++x) {
+            const int sx =
+                std::min(lrpt_image_w_ - 1, static_cast<int>(x / scale));
+            const size_t idx =
+                (static_cast<size_t>(sy) * lrpt_image_w_ + sx) * 3;
+            const uint8_t r = lrpt_image_[idx];
+            const uint8_t g = lrpt_image_[idx + 1];
+            const uint8_t b = lrpt_image_[idx + 2];
+            const uint16_t pixel = static_cast<uint16_t>(
+                ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+            fb_.drawPixel(ox + x, oy + y, pixel);
+        }
+    }
+}
+
+bool SatPage::loadLrptImage() {
+    if (lrpt_out_dir_.empty()) return false;
+    std::error_code ec;
+    std::string best;
+    uintmax_t best_size = 0;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(lrpt_out_dir_, ec)) {
+        if (!entry.is_regular_file()) continue;
+        std::string ext = entry.path().extension().string();
+        for (char& c : ext) c = static_cast<char>(std::tolower(c));
+        if (ext != ".png" && ext != ".jpg" && ext != ".jpeg") continue;
+        const uintmax_t size = entry.file_size(ec);
+        if (size > best_size) {
+            best_size = size;
+            best = entry.path().string();
+        }
+    }
+    if (best.empty()) return false;
+
+    int w = 0, h = 0, channels = 0;
+    unsigned char* data = stbi_load(best.c_str(), &w, &h, &channels, 3);
+    if (data == nullptr || w <= 0 || h <= 0) {
+        if (data != nullptr) stbi_image_free(data);
+        return false;
+    }
+    lrpt_image_.assign(data,
+                       data + static_cast<size_t>(w) * h * 3);
+    stbi_image_free(data);
+    lrpt_image_w_ = w;
+    lrpt_image_h_ = h;
+    lrpt_image_channels_ = 3;
+    std::cout << "SatPage: LRPT image " << best << " (" << w << "x" << h
+              << ")" << std::endl;
+    return true;
+}
+
+void SatPage::startLrptDecode() {
+    lrpt_status_.clear();
+    if (lrpt_path_.empty() || lrpt_bytes_.load() < 200000) {
+        lrpt_status_ = "NO IQ RECORDED";
+        lrpt_status_until_ = std::time(nullptr) + 5.0;
+        return;
+    }
+    if (access("/usr/bin/satdump", X_OK) != 0) {
+        lrpt_status_ = "SATDUMP NOT INSTALLED";
+        lrpt_status_until_ = std::time(nullptr) + 8.0;
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(lrpt_out_dir_, ec);
+
+    lrpt_decode_state_ = std::make_shared<std::atomic<int>>(1);
+    auto state = lrpt_decode_state_;
+    const std::string iq = lrpt_path_;
+    const std::string dir = lrpt_out_dir_;
+    std::thread([state, iq, dir]() {
+        const std::string log = dir + "/decode.log";
+        const std::string cmd =
+            "satdump meteor_m2-x_lrpt baseband '" + iq + "' '" + dir +
+            "' --samplerate 288000 --baseband_format cu8 > '" + log +
+            "' 2>&1";
+        const int rc = std::system(cmd.c_str());
+        state->store(rc == 0 ? 2 : 3);
+    }).detach();
+    lrpt_decoding_ = true;
+    lrpt_decode_started_ = std::time(nullptr);
+    std::cout << "SatPage: decoding LRPT with satdump" << std::endl;
+}
+
+void SatPage::pollLrptDecode() {
+    if (!lrpt_decoding_ || !lrpt_decode_state_) return;
+    const int state = lrpt_decode_state_->load();
+    if (state == 1) return;
+    if (state == 2) {
+        if (loadLrptImage()) {
+            lrpt_status_ = "LRPT IMAGE READY";
+            view_ = View::Image;
+            // Only drop the recording once an image exists; a silent pass
+            // can be inspected or decoded again.
+            if (!lrpt_keep_iq_ && !lrpt_path_.empty()) {
+                std::remove(lrpt_path_.c_str());
+            }
+        } else {
+            lrpt_status_ = "NO IMAGE (NO SIGNAL)";
+        }
+    } else {
+        lrpt_status_ = "LRPT DECODE FAILED";
+    }
+    if (view_ != View::Image) {
+        status_ = lrpt_status_;
+        status_until_ = std::time(nullptr) + 6.0;
+    }
+    lrpt_status_until_ = std::time(nullptr) + 8.0;
+    lrpt_decoding_ = false;
+    lrpt_decode_state_->store(0);
+}
+
 void SatPage::renderHelp() {
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
@@ -1156,7 +1449,7 @@ void SatPage::renderHelp() {
     const int py = (h - panel_h) / 2;
     drawRoundedPanel(px, py, panel_w, panel_h, 9, COLOR_DIALOG_BG, 0.86f);
 
-    const bool on_track = view_ == View::Track;
+    const bool on_track = view_ == View::Track || view_ == View::Image;
     const char* title = on_track ? "TRACK KEYS" : "SAT KEYS";
     drawText(px + (panel_w - static_cast<int>(std::strlen(title)) * 7) / 2,
              py + 8, title, COLOR_YELLOW);
@@ -1170,18 +1463,20 @@ void SatPage::renderHelp() {
         "MENU", "CLOSE", "EXIT",
     };
     static const char* const track_keys[] = {
-        "T / ENTER", "ESC", "D", "P", "SPACE", "A", "+ / -  G", "0-9 . ENTER",
+        "T / ENTER", "ESC", "L", "D", "P", "SPACE", "A", "+ / -  G",
+        "0-9 . ENTER",
     };
     static const char* const track_actions[] = {
-        "STOP TRACKING", "STOP + LIST", "NFM / USB / AM", "DOPPLER ON/OFF",
-        "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC", "SET DOWNLINK MHz",
+        "STOP TRACKING", "STOP + LIST", "LRPT IMAGE (METEOR)", "NFM / USB / AM",
+        "DOPPLER ON/OFF", "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC",
+        "SET DOWNLINK MHz",
     };
     const char* const* keys = on_track ? track_keys : browse_keys;
     const char* const* actions = on_track ? track_actions : browse_actions;
 
     const int row_y = py + 26;
     const int row_step = 11;
-    const size_t rows = on_track ? 8 : 9;
+    const size_t rows = 9;
     for (size_t i = 0; i < rows; ++i) {
         const int y = row_y + static_cast<int>(i) * row_step;
         drawText(px + 14, y, keys[i], COLOR_YELLOW);
@@ -1249,6 +1544,24 @@ bool SatPage::handleInput(AppKeyCode key) {
     }
 
     const int count = static_cast<int>(catalog_.satellites.size());
+    if (view_ == View::Image) {
+        switch (key) {
+            case APPKEY_L:
+                view_ = View::Track;
+                return true;
+            case APPKEY_H:
+                help_ = true;
+                return true;
+            case APPKEY_T:
+            case APPKEY_ENTER:
+            case APPKEY_ESC:
+                stopTracking();
+                view_ = View::List;
+                return true;
+            default:
+                return true;
+        }
+    }
     if (view_ == View::Track) {
         switch (key) {
             case APPKEY_T:
@@ -1262,6 +1575,9 @@ bool SatPage::handleInput(AppKeyCode key) {
             case APPKEY_ENTER:
                 stopTracking();
                 view_ = View::Sky;
+                return true;
+            case APPKEY_L:
+                if (lrpt_mode_) view_ = View::Image;
                 return true;
             case APPKEY_D:
                 demod_mode_ = (demod_mode_ + 1) % 3;

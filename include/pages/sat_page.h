@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -45,7 +46,7 @@ public:
     }
 
 private:
-    enum class View { List, Sky, Track };
+    enum class View { List, Sky, Track, Image };
 
     void loadConfig();
     void loadSatConfig();
@@ -67,6 +68,10 @@ private:
     void renderList();
     void renderSky();
     void renderTrack();
+    void renderImage();
+    void startLrptDecode();
+    void pollLrptDecode();
+    bool loadLrptImage();
     void renderHelp();
     void drawText(int x, int y, const char* text, uint16_t color);
     void drawTextScaled(int x, int y, const char* text, uint16_t color,
@@ -97,6 +102,7 @@ private:
     double longitude_ = 0.0;
     std::string status_;
     double status_until_ = 0.0;
+    bool weather_loaded_ = false;
     double tle_age_days_ = -1.0;
     std::shared_ptr<std::atomic<int>> fetch_state_;
     bool help_ = false;
@@ -140,6 +146,23 @@ private:
     bool start_after_edit_ = false;
 
     double last_predict_ = 0.0;
+
+    // Meteor-M LRPT: record raw IQ during the pass, then decode with SatDump.
+    bool lrpt_mode_ = false;
+    bool lrpt_keep_iq_ = false;
+    std::ofstream lrpt_file_;
+    std::atomic<uint64_t> lrpt_bytes_{0};
+    std::string lrpt_path_;
+    std::string lrpt_out_dir_;
+    std::shared_ptr<std::atomic<int>> lrpt_decode_state_;
+    bool lrpt_decoding_ = false;
+    double lrpt_decode_started_ = 0.0;
+    std::vector<uint8_t> lrpt_image_;
+    int lrpt_image_w_ = 0;
+    int lrpt_image_h_ = 0;
+    int lrpt_image_channels_ = 0;
+    std::string lrpt_status_;
+    double lrpt_status_until_ = 0.0;
 };
 
 #endif  // SAT_PAGE_H

@@ -100,11 +100,13 @@ int main() {
     // Downlink table: whole-token matching must not confuse AO-7 with AO-73.
     sat::Downlink downlink;
     check(sat::lookupDownlink("OSCAR 7 (AO-7)", downlink), "AO-7 in table");
-    check(downlink.hz == 145975000u && downlink.usb, "AO-7 is linear/USB");
+    check(downlink.hz == 145975000u && downlink.mode == 1, "AO-7 is linear/USB");
     check(sat::lookupDownlink("AO-73 (FUNcube-1)", downlink), "AO-73 in table");
     check(downlink.hz == 145935000u, "AO-73 keeps its own frequency");
+    check(sat::lookupDownlink("METEOR-M2 4", downlink), "Meteor-M2 4 in table");
+    check(downlink.hz == 137900000u && downlink.lrpt, "Meteor is LRPT");
     check(sat::lookupDownlink("ISS (ZARYA)", downlink), "ISS in table");
-    check(downlink.hz == 145800000u && !downlink.usb, "ISS is FM");
+    check(downlink.hz == 145800000u && downlink.mode == 0, "ISS is FM");
     check(!sat::lookupDownlink("UNKNOWN-1", downlink), "unknown has no entry");
 
     if (failures == 0) {
