@@ -582,6 +582,7 @@ visible against a dark sky.
 | `Enter` | Toggle the list and sky views |
 | `T` | Track the selected satellite (takes the RTL-SDR) |
 | `I` | Sky view: heading-up / fixed north (compass) |
+| `0` | Sky view: zero the compass (point the top edge north) |
 | `S` | Download fresh TLEs (Wi-Fi) |
 | `H` | Key help |
 | `ESC` | Sky / track: back to the list; from the list: page menu |

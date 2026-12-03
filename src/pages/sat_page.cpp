@@ -698,8 +698,7 @@ void SatPage::render() {
         std::snprintf(bar, sizeof(bar), "SAT:%d  %s  NEXT 24H", count,
                       age.c_str());
     } else if (view_ == View::Sky) {
-        std::snprintf(bar, sizeof(bar), "SKY  %d SATS  %s", count,
-                      age.c_str());
+        std::snprintf(bar, sizeof(bar), "SKY %d  %s", count, age.c_str());
     } else {
         std::snprintf(bar, sizeof(bar), "TRACK  %s  %s", age.c_str(),
                       demodName());
@@ -710,11 +709,13 @@ void SatPage::render() {
         const bool live = compass_enabled_ && imu_.hasHeading();
         if (sky_heading_up_) {
             if (live) {
-                std::snprintf(hint, sizeof(hint), "HDG %03.0f  I: NORTH",
+                std::snprintf(hint, sizeof(hint), "HDG %03.0f  I:NORTH  0:ZERO",
                               imu_.heading());
             } else {
                 std::snprintf(hint, sizeof(hint), "I: NORTH");
             }
+        } else if (live) {
+            std::snprintf(hint, sizeof(hint), "NORTH  I:HEADING  0:ZERO");
         } else {
             std::snprintf(hint, sizeof(hint), "NORTH  I: HEADING");
         }
@@ -1150,7 +1151,7 @@ void SatPage::renderHelp() {
     }
 
     const int panel_w = 270;
-    const int panel_h = 124;
+    const int panel_h = 134;
     const int px = (w - panel_w) / 2;
     const int py = (h - panel_h) / 2;
     drawRoundedPanel(px, py, panel_w, panel_h, 9, COLOR_DIALOG_BG, 0.86f);
@@ -1161,11 +1162,12 @@ void SatPage::renderHelp() {
              py + 8, title, COLOR_YELLOW);
 
     static const char* const browse_keys[] = {
-        "UP/DOWN", "ENTER", "T", "S", "ESC", "TAB", "H", "HOLD ESC",
+        "UP/DOWN", "ENTER", "T", "S", "ESC", "0", "TAB", "H", "HOLD ESC",
     };
     static const char* const browse_actions[] = {
         "SELECT SATELLITE", "LIST / SKY VIEW", "TRACK (TAKES THE SDR)",
-        "UPDATE TLE (WI-FI)", "BACK TO LIST / MENU", "MENU", "CLOSE", "EXIT",
+        "UPDATE TLE (WI-FI)", "BACK TO LIST / MENU", "ZERO COMPASS (NORTH)",
+        "MENU", "CLOSE", "EXIT",
     };
     static const char* const track_keys[] = {
         "T / ENTER", "ESC", "D", "P", "SPACE", "A", "+ / -  G", "0-9 . ENTER",
@@ -1179,7 +1181,8 @@ void SatPage::renderHelp() {
 
     const int row_y = py + 26;
     const int row_step = 11;
-    for (size_t i = 0; i < 8; ++i) {
+    const size_t rows = on_track ? 8 : 9;
+    for (size_t i = 0; i < rows; ++i) {
         const int y = row_y + static_cast<int>(i) * row_step;
         drawText(px + 14, y, keys[i], COLOR_YELLOW);
         drawText(px + 110, y, actions[i], COLOR_TEXT_BRIGHT);
@@ -1350,6 +1353,31 @@ bool SatPage::handleInput(AppKeyCode key) {
             }
             return false;
         case APPKEY_0:
+            if (view_ == View::Sky) {
+                // Compass calibration, like the ADSB radar: point the top
+                // edge north, then press 0. The offset is shared with ADSB.
+                if (compass_enabled_ && imu_.available() && imu_.hasHeading()) {
+                    float offset = std::fmod(
+                        imu_.offsetDeg() - imu_.heading(), 360.0f);
+                    if (offset < 0.0f) offset += 360.0f;
+                    imu_.setOffsetDeg(offset);
+                    imu_.resetSmoothing();
+                    sky_rotation_ = 0.0f;
+                    auto& data = AppConfig::instance().data();
+                    if (!data.contains("imu") || !data["imu"].is_object()) {
+                        data["imu"] = nlohmann::json::object();
+                    }
+                    data["imu"]["offset_deg"] = imu_.offsetDeg();
+                    AppConfig::instance().save();
+                    std::cout << "SatPage: compass zeroed, offset " << offset
+                              << " deg" << std::endl;
+                }
+                return true;
+            }
+            freq_editing_ = true;
+            start_after_edit_ = false;
+            freq_input_.clear();
+            return handleInput(key);
         case APPKEY_1:
         case APPKEY_2:
         case APPKEY_3:
