@@ -90,6 +90,58 @@ std::string airportLabel(const std::string& ident) {
 
 AcarsUIRenderer::AcarsUIRenderer(Framebuffer& fb) : fb_(fb) {}
 
+namespace {
+bool loadJetBrains(TtfText& font, int pixel_size) {
+    static const char* const kCandidates[] = {
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Medium.ttf",
+        "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMonoNL-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    };
+    for (const char* path : kCandidates) {
+        if (font.load(path, pixel_size)) return true;
+    }
+    return loadDefaultUiFont(font, pixel_size);
+}
+}  // namespace
+
+void AcarsUIRenderer::ensureFonts() const {
+    if (fonts_loaded_) return;
+    fonts_loaded_ = true;
+    loadJetBrains(title_font_, 12);
+    loadJetBrains(header_font_, 10);
+}
+
+void AcarsUIRenderer::drawTitle(int x, int baseline, const char* text,
+                                uint16_t color) {
+    if (!text) return;
+    ensureFonts();
+    if (title_font_.valid()) {
+        title_font_.draw(fb_, x, baseline, text, color);
+    } else {
+        drawText(x, baseline - 12, text, color);
+    }
+}
+
+int AcarsUIRenderer::titleWidth(const char* text) const {
+    if (!text) return 0;
+    ensureFonts();
+    return title_font_.valid() ? title_font_.textWidth(text)
+                               : static_cast<int>(std::strlen(text)) * 9;
+}
+
+void AcarsUIRenderer::drawHeader(int x, int baseline, const char* text,
+                                 uint16_t color) {
+    if (!text) return;
+    ensureFonts();
+    if (header_font_.valid()) {
+        header_font_.draw(fb_, x, baseline, text, color);
+    } else {
+        drawSmall(x, baseline - 8, text, color);
+    }
+}
+
 void AcarsUIRenderer::drawChar(int x, int y, char c, uint16_t color) {
     if (c < 0x20 || c > 0x7e) return;
     const uint8_t* glyph = font8x16[c - 0x20];
@@ -153,19 +205,19 @@ void AcarsUIRenderer::renderList(
     float gain_db, bool running, const std::string& error) {
     fb_.fillRect(0, 0, 320, 170, kBg);
 
-    drawText(2, 2, "ACARS", kAccent);
+    drawTitle(2, 15, "ACARS", kAccent);
     char status[48];
     std::snprintf(status, sizeof(status), "%llu MSG  %.1f/M",
                   static_cast<unsigned long long>(total), rate * 60.0f);
-    drawSmall(320 - smallWidth(status) - 2, 6, status, kDim);
+    drawTitle(320 - titleWidth(status) - 2, 15, status, kDim);
 
-    drawSmall(2, 21, "TIME", kDim);
-    drawSmall(42, 21, "FLIGHT", kDim);
-    drawSmall(100, 21, "TAIL", kDim);
-    drawSmall(151, 21, "LB", kDim);
-    drawSmall(168, 21, "TAG", kDim);
-    drawSmall(200, 21, "TEXT", kDim);
-    fb_.fillRect(0, 30, 320, 1, kGrid);
+    drawHeader(2, 30, "TIME", kDim);
+    drawHeader(42, 30, "FLIGHT", kDim);
+    drawHeader(100, 30, "TAIL", kDim);
+    drawHeader(151, 30, "LB", kDim);
+    drawHeader(168, 30, "TAG", kDim);
+    drawHeader(200, 30, "TEXT", kDim);
+    fb_.fillRect(0, 31, 320, 1, kGrid);
 
     if (messages.empty()) {
         const char* waiting = running ? "WAITING FOR ACARS" : "ACARS NOT RUNNING";
@@ -308,13 +360,13 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
 
     std::string title = message.flight;
     if (title.empty()) title = message.tail.empty() ? "ACARS" : message.tail;
-    drawText(2, 2, title.c_str(), kAccent);
+    drawTitle(2, 15, title.c_str(), kAccent);
 
     std::string label = message.label.empty() ? "--" : message.label;
     char right[40];
     std::snprintf(right, sizeof(right), "%s  %.3f", label.c_str(),
                   message.freq_mhz);
-    drawSmall(320 - smallWidth(right) - 2, 6, right, kText);
+    drawTitle(320 - titleWidth(right) - 2, 15, right, kText);
 
     const std::string meaning = acars::labelDescription(message.label);
     if (!meaning.empty()) {

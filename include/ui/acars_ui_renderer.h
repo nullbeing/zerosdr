@@ -3,6 +3,7 @@
 
 #include "acars/acars_controller.h"
 #include "framebuffer.h"
+#include "ui/ttf_text.h"
 
 #include <cstdint>
 #include <string>
@@ -26,9 +27,18 @@ private:
     void drawText(int x, int y, const char* text, uint16_t color);
     void drawSmall(int x, int y, const char* text, uint16_t color);
     int smallWidth(const char* text) const;
+    // JetBrains Mono for the title bar and the column headers; the list
+    // rows keep the compact 6x8 bitmap font.
+    void drawTitle(int x, int baseline, const char* text, uint16_t color);
+    int titleWidth(const char* text) const;
+    void drawHeader(int x, int baseline, const char* text, uint16_t color);
+    void ensureFonts() const;
     void drawPanel(int x, int y, int w, int h, uint16_t color);
 
     Framebuffer& fb_;
+    mutable TtfText title_font_;
+    mutable TtfText header_font_;
+    mutable bool fonts_loaded_ = false;
 
     static constexpr uint16_t kBg = 0x0841;
     static constexpr uint16_t kPanel = 0x10A2;
