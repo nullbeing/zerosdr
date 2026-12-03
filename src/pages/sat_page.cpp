@@ -501,12 +501,17 @@ void SatPage::stopTracking(bool decode) {
     if (track_thread_.joinable()) track_thread_.join();
     if (lrpt_mode_) {
         if (lrpt_file_.is_open()) lrpt_file_.close();
+        std::error_code size_ec;
+        const uintmax_t real_bytes =
+            lrpt_path_.empty()
+                ? 0
+                : std::filesystem::file_size(lrpt_path_, size_ec);
         if (!decode) {
-            if (lrpt_bytes_.load() > 200000) {
+            if (real_bytes > 200000) {
                 lrpt_status_ = "RECORDING DISCARDED";
                 lrpt_status_until_ = std::time(nullptr) + 5.0;
             }
-        } else if (lrpt_bytes_.load() > 200000) {
+        } else if (real_bytes > 200000) {
             startLrptDecode();
         } else {
             lrpt_status_ = "NO IQ RECORDED";
@@ -516,6 +521,7 @@ void SatPage::stopTracking(bool decode) {
     if (sdr_.isCapturing()) sdr_.stopCapture();
     sdr_.close();
     tracking_ = false;
+    lrpt_waiting_ = false;
     level_db_.store(-999);
     std::cout << "SatPage: tracking stopped" << std::endl;
 }
@@ -534,10 +540,22 @@ void SatPage::trackAudioLoop() {
         const size_t iq_count = iq_samples.size() / 2;
         const size_t probe = std::min<size_t>(4096, iq_count);
         if (probe > 0) {
+            // Remove the DC term first: the RTL-SDR leaves an offset on I/Q
+            // that would otherwise dominate the RMS and peg the meter.
+            double mean_i = 0.0;
+            double mean_q = 0.0;
+            for (size_t i = 0; i < probe; ++i) {
+                mean_i += static_cast<int>(iq_samples[i * 2]) - 128;
+                mean_q += static_cast<int>(iq_samples[i * 2 + 1]) - 128;
+            }
+            mean_i /= static_cast<double>(probe);
+            mean_q /= static_cast<double>(probe);
             double sum = 0.0;
             for (size_t i = 0; i < probe; ++i) {
-                const double i_val = static_cast<int>(iq_samples[i * 2]) - 128;
-                const double q_val = static_cast<int>(iq_samples[i * 2 + 1]) - 128;
+                const double i_val =
+                    static_cast<int>(iq_samples[i * 2]) - 128 - mean_i;
+                const double q_val =
+                    static_cast<int>(iq_samples[i * 2 + 1]) - 128 - mean_q;
                 sum += i_val * i_val + q_val * q_val;
             }
             const double rms = std::sqrt(sum / (2.0 * probe)) / 128.0;
@@ -615,7 +633,7 @@ void SatPage::update(float delta_time) {
             updateLrptWaterfall();
         }
     }
-    if (lrpt_waiting_ && now >= lrpt_wait_until_) {
+    if (lrpt_waiting_ && tracking_ && now >= lrpt_wait_until_) {
         if (openLrptFile()) {
             lrpt_waiting_ = false;
         } else {
@@ -1595,6 +1613,8 @@ bool SatPage::openLrptFile() {
     struct tm local {};
     localtime_r(&now, &local);
     std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &local);
+    if (lrpt_file_.is_open()) lrpt_file_.close();
+    lrpt_file_.clear();
     lrpt_path_ = base + "/" + safe + "_" + stamp + ".cs8";
     lrpt_out_dir_ = base + "/" + safe + "_" + stamp;
     lrpt_file_.open(lrpt_path_, std::ios::binary | std::ios::trunc);
