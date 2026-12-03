@@ -233,16 +233,33 @@ void FaxUIRenderer::drawChart(int y, int h, const FaxView& view) {
     const int height = view.rotate ? src_w : src_h;
     if (width <= 0 || height <= 0) return;
 
-    const float scale = std::min(320.0f / static_cast<float>(width),
-                                 static_cast<float>(h) /
-                                     static_cast<float>(height));
-    const int dst_w = std::max(1, static_cast<int>(width * scale));
-    const int dst_h = std::max(1, static_cast<int>(height * scale));
-    const int ox = (320 - dst_w) / 2;
-    const int oy = y + (h - dst_h) / 2;
+    float scale;
+    int ox = 0;
+    int oy = y;
+    int dst_w = 320;
+    int dst_h = 1;
+    if (view.rotate) {
+        // A quarter-turned chart is reviewed as a whole; fit both axes.
+        scale = std::min(320.0f / static_cast<float>(width),
+                         static_cast<float>(h) / static_cast<float>(height));
+        dst_w = std::max(1, static_cast<int>(width * scale));
+        dst_h = std::max(1, static_cast<int>(height * scale));
+        ox = (320 - dst_w) / 2;
+        oy = y + (h - dst_h) / 2;
+    } else {
+        // Keep the full 320-pixel line width at all times. Once the chart is
+        // taller than the area the newest lines push the older ones up,
+        // instead of shrinking the whole picture to fit.
+        scale = 320.0f / static_cast<float>(width);
+        dst_w = 320;
+        dst_h = std::max(1, static_cast<int>(std::lround(height * scale)));
+        oy = (dst_h > h) ? (y + h - dst_h) : y;
+    }
 
     const uint8_t* px = view.decoder.pixels();
     for (int dy = 0; dy < dst_h; ++dy) {
+        const int sy = oy + dy;
+        if (sy < y || sy >= y + h) continue;
         const int ty = std::min(height - 1, static_cast<int>(dy / scale));
         for (int dx = 0; dx < dst_w; ++dx) {
             const int tx = std::min(width - 1, static_cast<int>(dx / scale));
@@ -251,7 +268,7 @@ void FaxUIRenderer::drawChart(int y, int h, const FaxView& view) {
                 : ((tx + view.phase) % src_w + src_w) % src_w;
             const uint8_t v =
                 px[static_cast<size_t>(view.rotate ? tx : ty) * src_w + col];
-            fb_.drawPixel(ox + dx, oy + dy, gray565(v));
+            fb_.drawPixel(ox + dx, sy, gray565(v));
         }
     }
 }
