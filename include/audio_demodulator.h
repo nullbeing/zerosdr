@@ -79,6 +79,14 @@ private:
     // Streaming DSP state carried across demodulation chunks. Resetting
     // these per chunk produces audible clicks at the chunk rate.
     float lpf_state_[2][4];     // per biquad: x1, x2, y1, y2
+
+    // Weaver SSB demodulator: the mixer NCO phase and the two real low-pass
+    // branches (I and Q) that reject the unwanted sideband.
+    double ssb_phase_;
+    float ssb_i_state_[4][4];
+    float ssb_q_state_[4][4];
+    std::vector<float> ssb_i_;
+    std::vector<float> ssb_q_;
     double resamp_pos_;         // fractional input position for next output
     float resamp_last_;         // last input sample of previous chunk
     float dc_prev_in_;

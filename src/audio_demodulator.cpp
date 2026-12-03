@@ -27,7 +27,8 @@ AudioDemodulator::AudioDemodulator(uint32_t sdr_sample_rate, uint32_t audio_samp
       resamp_last_(0.0f),
       dc_prev_in_(0.0f),
       dc_prev_out_(0.0f),
-      dc_r_(0.0f) {
+      dc_r_(0.0f),
+      ssb_phase_(0.0) {
 
     // Initialize deemphasis filter (default 50us: CN/EU/Asia FM broadcast)
     deemph_alpha = 1.0f / (1.0f + audio_sample_rate * (deemphasis_tau_us_ * 1e-6f));
@@ -37,6 +38,8 @@ AudioDemodulator::AudioDemodulator(uint32_t sdr_sample_rate, uint32_t audio_samp
     dc_r_ = std::exp(-2.0f * (float)M_PI * 5.0f / (float)sdr_sample_rate);
 
     std::memset(lpf_state_, 0, sizeof(lpf_state_));
+    std::memset(ssb_i_state_, 0, sizeof(ssb_i_state_));
+    std::memset(ssb_q_state_, 0, sizeof(ssb_q_state_));
 }
 
 AudioDemodulator::~AudioDemodulator() {
@@ -70,6 +73,9 @@ void AudioDemodulator::setSampleRate(uint32_t rate) {
     dc_prev_in_ = 0.0f;
     dc_prev_out_ = 0.0f;
     std::memset(lpf_state_, 0, sizeof(lpf_state_));
+    std::memset(ssb_i_state_, 0, sizeof(ssb_i_state_));
+    std::memset(ssb_q_state_, 0, sizeof(ssb_q_state_));
+    ssb_phase_ = 0.0;
 }
 
 void AudioDemodulator::setDeemphasisTau(float tau_us) {
@@ -113,6 +119,9 @@ void AudioDemodulator::demodulate(const std::vector<uint8_t>& iq_samples,
         dc_prev_in_ = 0.0f;
         dc_prev_out_ = 0.0f;
         std::memset(lpf_state_, 0, sizeof(lpf_state_));
+        std::memset(ssb_i_state_, 0, sizeof(ssb_i_state_));
+        std::memset(ssb_q_state_, 0, sizeof(ssb_q_state_));
+        ssb_phase_ = 0.0;
         return;
     }
 
@@ -242,27 +251,95 @@ void AudioDemodulator::demodulateSSB(const std::vector<std::complex<float>>& iq,
                                       std::vector<float>& audio,
                                       bool upper_sideband) {
     audio.resize(iq.size());
+    if (iq.empty()) return;
 
-    for (size_t i = 0; i < iq.size(); i++) {
-        std::complex<float> sample = iq[i];
+    // Weaver demodulator: mix the wanted sideband down around DC, low-pass
+    // I and Q with the same real filter (a complex low-pass), mix back and
+    // take the real part. The unwanted sideband lands a full bandwidth away
+    // and is filtered out; simply taking Re{z} could not reject it and
+    // folded mistuned audio onto itself.
+    const float half = std::max(300.0f, 0.5f * static_cast<float>(demod_bandwidth));
+    const int stages = (sdr_sample_rate <= 768000u) ? 4 : 2;  // 8th / 4th order
+    static const float kQ4[4] = {0.50979558f, 0.60134489f,
+                                 0.89997622f, 2.56291545f};
+    static const float kQ2[2] = {0.54119610f, 1.30656296f};
+    const float* qs = stages == 4 ? kQ4 : kQ2;
 
-        // For LSB, conjugate the signal (flips spectrum)
-        if (!upper_sideband) {
-            sample = std::conj(sample);
+    float bq[4][5];
+    const float omega = 2.0f * static_cast<float>(M_PI) * half /
+                        static_cast<float>(sdr_sample_rate);
+    const float sn = std::sin(omega);
+    const float cs = std::cos(omega);
+    for (int k = 0; k < stages; ++k) {
+        const float alpha = sn / (2.0f * qs[k]);
+        const float a0 = 1.0f + alpha;
+        bq[k][0] = (1.0f - cs) * 0.5f / a0;
+        bq[k][1] = (1.0f - cs) / a0;
+        bq[k][2] = bq[k][0];
+        bq[k][3] = -2.0f * cs / a0;
+        bq[k][4] = (1.0f - alpha) / a0;
+    }
+
+    const double shift = (upper_sideband ? -1.0 : 1.0) *
+                         static_cast<double>(half);
+    const double step = 2.0 * M_PI * shift /
+                        static_cast<double>(sdr_sample_rate);
+    const std::complex<float> rot(static_cast<float>(std::cos(step)),
+                                  static_cast<float>(std::sin(step)));
+    const double phase0 = ssb_phase_;
+    std::complex<float> osc(static_cast<float>(std::cos(phase0)),
+                            static_cast<float>(std::sin(phase0)));
+
+    ssb_i_.resize(iq.size());
+    ssb_q_.resize(iq.size());
+    double phase = phase0;
+    for (size_t i = 0; i < iq.size(); ++i) {
+        const std::complex<float> mixed = iq[i] * osc;
+        ssb_i_[i] = mixed.real();
+        ssb_q_[i] = mixed.imag();
+        osc *= rot;
+        if ((i & 1023u) == 1023u) osc /= std::abs(osc);
+        phase += step;
+    }
+    ssb_phase_ = std::fmod(phase, 2.0 * M_PI);
+
+    auto filter = [&](std::vector<float>& data, float state[4][4]) {
+        for (int s = 0; s < stages; ++s) {
+            const float b0 = bq[s][0], b1 = bq[s][1], b2 = bq[s][2];
+            const float a1 = bq[s][3], a2 = bq[s][4];
+            float x1 = state[s][0], x2 = state[s][1];
+            float y1 = state[s][2], y2 = state[s][3];
+            for (float& v : data) {
+                const float x0 = v;
+                const float y0 = b0 * x0 + b1 * x1 + b2 * x2 -
+                                 a1 * y1 - a2 * y2;
+                x2 = x1;
+                x1 = x0;
+                y2 = y1;
+                y1 = y0;
+                v = y0;
+            }
+            state[s][0] = x1;
+            state[s][1] = x2;
+            state[s][2] = y1;
+            state[s][3] = y2;
         }
+    };
+    filter(ssb_i_, ssb_i_state_);
+    filter(ssb_q_, ssb_q_state_);
 
-        // Extract real part (this is the demodulated audio)
-        audio[i] = sample.real();
+    // Undo the mixer and keep the real part: the wanted sideband is audio.
+    std::complex<float> back(std::cos(phase0), -std::sin(phase0));
+    const std::complex<float> back_rot(std::cos(step), -std::sin(step));
+    for (size_t i = 0; i < iq.size(); ++i) {
+        audio[i] = ssb_i_[i] * back.real() - ssb_q_[i] * back.imag();
+        back *= back_rot;
+        if ((i & 1023u) == 1023u) back /= std::abs(back);
     }
 
-    // Streaming DC removal
+    // Streaming DC removal. The audio AGC sets the level, so no fixed
+    // pre-gain: the old x3 + clamp turned strong stations into square waves.
     removeDC(audio);
-
-    // Apply gain (SSB typically needs more gain than AM)
-    float gain = 3.0f;
-    for (auto& sample : audio) {
-        sample = std::clamp(sample * gain, -1.0f, 1.0f);
-    }
 }
 
 void AudioDemodulator::resample(const std::vector<float>& input,
