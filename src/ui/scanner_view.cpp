@@ -26,8 +26,8 @@ constexpr int kH = 170;
 constexpr int kAdvance = 6;  // 6x8 font, no extra spacing
 
 // Signal list geometry.
-constexpr int kListTop = 22;
-constexpr int kRowH = 11;
+constexpr int kListTop = 73;
+constexpr int kRowH = 10;
 constexpr int kIdX = 2;
 constexpr int kStripX = 24;
 constexpr int kSlotW = 4;
@@ -38,14 +38,18 @@ constexpr int kTagX = 134;
 constexpr int kTagW = 56;
 constexpr int kInfoX = 196;
 
-// Lower panels.
+// Panels: readout on top, sweep strip, then the signal list.
 constexpr int kRule1 = 11;
-constexpr int kRule2 = 100;
-constexpr int kRule3 = 144;
-constexpr int kScopeX = 108;
-constexpr int kScopeY = 102;
-constexpr int kScopeW = 210;
-constexpr int kScopeH = 40;
+constexpr int kRule2 = 52;   // below the readout
+constexpr int kRule3 = 63;   // below the sweep strip
+constexpr int kRule4 = 145;  // below the list
+constexpr int kHeaderY = 64;
+constexpr int kHeaderTickY = 69;
+constexpr int kHeaderLineY = 71;
+constexpr int kScopeX = 150;
+constexpr int kScopeY = 14;
+constexpr int kScopeW = 166;
+constexpr int kScopeH = 36;
 
 std::string mhz(uint32_t hz) {
     char buf[16];
@@ -176,10 +180,12 @@ void ScannerView::draw(const ScannerSnapshot& snap) {
              "TAB: OTHER PAGE   HOLD ESC: EXIT", kDim);
         return;
     }
-    drawSignals(snap);
+    drawReadout(snap);
     rule(kRule2);
-    drawScope(snap);
+    drawSweep(snap);
     rule(kRule3);
+    drawSignals(snap);
+    rule(kRule4);
     drawParams(snap);
 }
 
@@ -230,17 +236,17 @@ void ScannerView::drawTopBar(const ScannerSnapshot& snap) {
 
 void ScannerView::drawSignals(const ScannerSnapshot& snap) {
     // Header: section name and the history time axis.
-    text(kIdX, 13, "ID", kDim);
-    fb_.fillRect(kStripX, 20, kStripR - kStripX, 1, kFaint);
+    text(kIdX, kHeaderY, "ID", kDim);
+    fb_.fillRect(kStripX, kHeaderLineY, kStripR - kStripX, 1, kFaint);
     for (int s = 0; s <= kSlots; s += 5) {
         const int tx = kStripR - s * kSlotW - 1;
-        fb_.fillRect(tx, 18, 1, 2, kDim);
+        fb_.fillRect(tx, kHeaderTickY, 1, 2, kDim);
     }
-    text(kStripX + 1, 12, "20S", kDim);
-    text(kStripR - 10 * kSlotW - 10, 12, "10S", kDim);
-    text(kStripR - 12, 12, "0S", kDim);
-    text(kTagX + 8, 13, "MHZ", kDim);
-    text(kInfoX, 13, "LEVEL / AGE", kDim);
+    text(kStripX + 1, kHeaderY, "20S", kDim);
+    text(kStripR - 10 * kSlotW - 10, kHeaderY, "10S", kDim);
+    text(kStripR - 12, kHeaderY, "0S", kDim);
+    text(kTagX + 8, kHeaderY, "MHZ", kDim);
+    text(kInfoX, kHeaderY, "LEVEL / AGE", kDim);
 
     // Frequency scale for the whole scan range (top = highest).
     const int scale_top = kListTop;
@@ -265,10 +271,10 @@ void ScannerView::drawSignals(const ScannerSnapshot& snap) {
     const int n = static_cast<int>(snap.rows.size());
     if (n == 0) {
         const char* a = snap.state == ScannerState::Scan ? "LISTENING..." : "NO SIGNALS";
-        text(kTagX + 4, 50, a, kMid);
+        text(kTagX + 4, kListTop + 26, a, kMid);
         char buf[40];
         std::snprintf(buf, sizeof(buf), "THRESHOLD %+.0f DB", snap.threshold_db);
-        text(kTagX + 4, 62, buf, kDim);
+        text(kTagX + 4, kListTop + 38, buf, kDim);
         // Idle history lanes.
         for (int r = 0; r < kVisibleRows; ++r) {
             const int cy = kListTop + r * kRowH + 4;
@@ -384,8 +390,7 @@ void ScannerView::drawSignals(const ScannerSnapshot& snap) {
     }
 }
 
-void ScannerView::drawScope(const ScannerSnapshot& snap) {
-    // Tuned frequency readout.
+void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     char buf[40];
     const bool sweeping = snap.state == ScannerState::Scan;
     const uint32_t hz = sweeping ? snap.sweep_hz : snap.tuned_hz;
@@ -394,51 +399,28 @@ void ScannerView::drawScope(const ScannerSnapshot& snap) {
     else if (snap.state == ScannerState::Hang) big = kMid;
     else if (snap.state == ScannerState::Hold) big = snap.active ? kHi : kAmber;
     const std::string f = hz ? mhz(hz) : std::string("---.---");
-    if (ui::retro()) {
-        ensureBigFont();
-    }
+
+    if (ui::retro()) ensureBigFont();
     if (ui::retro() && big_font_.valid()) {
-        big_font_.draw(fb_, 3, 120, f.c_str(), big);
+        big_font_.draw(fb_, 4, 40, f.c_str(), big);
         const int fw = big_font_.textWidth(f.c_str());
-        text(3 + fw + 3, 111, "MHZ", kDim);
+        text(4 + fw + 4, 31, "MHZ", kDim);
     } else {
-        textBig(3, 103, f.c_str(), big);
-        text(3 + static_cast<int>(f.size()) * 8 + 2, 111, "MHZ", kDim);
+        textBig(4, 24, f.c_str(), big);
+        text(4 + static_cast<int>(f.size()) * 8 + 3, 31, "MHZ", kDim);
     }
 
-    // Mode chip + id.
+    // Mode chip and signal id above the digits.
     const char* mode = scanner::modeName(snap.mode);
     const int mw = textWidth(mode) + 4;
-    fb_.drawRect(3, 121, mw, 10, kMid);
-    text(5, 122, mode, kAmber);
+    fb_.drawRect(3, 12, mw, 10, kMid);
+    text(5, 13, mode, kAmber);
     if (!sweeping && snap.tuned_id) {
         std::snprintf(buf, sizeof(buf), "SIG %u", snap.tuned_id);
-        text(3 + mw + 5, 122, buf, kAmber);
+        text(3 + mw + 6, 13, buf, kAmber);
     }
 
-    // Status line.
-    switch (snap.state) {
-        case ScannerState::Scan:
-            if (snap.all_mode && !snap.band.empty()) {
-                std::snprintf(buf, sizeof(buf), "%.10s %3d%%", snap.band.c_str(),
-                              snap.sweep_progress);
-            } else {
-                std::snprintf(buf, sizeof(buf), "SWEEP %3d%%", snap.sweep_progress);
-            }
-            text(3, 134, buf, kMid);
-            break;
-        case ScannerState::Hang:
-            std::snprintf(buf, sizeof(buf), "NEXT IN %.1fS", std::max(0.0, snap.hang_left_s));
-            text(3, 134, buf, kMid);
-            break;
-        default:
-            std::snprintf(buf, sizeof(buf), "SNR %2.0f  %.1fS", std::max(0.0f, snap.snr_db),
-                          snap.duration_s);
-            text(3, 134, buf, snap.active ? kAmber : kDim);
-            break;
-    }
-
-    // Oscilloscope.
+    // Audio scope on the top right.
     const int cx0 = kScopeX + 2;
     const int cw = kScopeW - 4;
     const int mid = kScopeY + kScopeH / 2;
@@ -447,7 +429,9 @@ void ScannerView::drawScope(const ScannerSnapshot& snap) {
     for (int x = cx0; x < cx0 + cw; x += 4) fb_.drawPixel(x, mid, kFaint);
     for (int d = 1; d <= 3; ++d) {
         const int x = cx0 + d * cw / 4;
-        for (int y = kScopeY + 3; y < kScopeY + kScopeH - 3; y += 4) fb_.drawPixel(x, y, kGhost);
+        for (int y = kScopeY + 3; y < kScopeY + kScopeH - 3; y += 4) {
+            fb_.drawPixel(x, y, kGhost);
+        }
     }
 
     const bool live = !sweeping && snap.active && !snap.scope.empty();
@@ -457,10 +441,12 @@ void ScannerView::drawScope(const ScannerSnapshot& snap) {
         int px = cx0;
         int py = mid;
         for (int x = 0; x < cw; ++x) {
-            const size_t idx = static_cast<size_t>(x) * count / static_cast<size_t>(cw);
+            const size_t idx =
+                static_cast<size_t>(x) * count / static_cast<size_t>(cw);
             const float v = std::clamp(snap.scope[idx], -1.0f, 1.0f);
             const int y = mid - static_cast<int>(std::lround(v * amp));
-            if (x > 0) fb_.drawLine(px, py, cx0 + x, y, snap.muted ? kDim : kAmber);
+            if (x > 0) fb_.drawLine(px, py, cx0 + x, y,
+                                    snap.muted ? kDim : kAmber);
             px = cx0 + x;
             py = y;
         }
@@ -475,13 +461,62 @@ void ScannerView::drawScope(const ScannerSnapshot& snap) {
             }
         }
     }
-    if (snap.muted) text(kScopeX + kScopeW - 4 - textWidth("MUTE"), kScopeY + 2, "MUTE", kAlert);
+    if (snap.muted) {
+        text(kScopeX + kScopeW - 4 - textWidth("MUTE"), kScopeY + 2,
+             "MUTE", kAlert);
+    }
+}
+
+void ScannerView::drawSweep(const ScannerSnapshot& snap) {
+    char buf[48];
+    const int bx = 96;
+    const int bw = 220;
+    const int by = 55;
+    float frac = 0.0f;
+    bool bar = true;
+    uint16_t color = kMid;
+    switch (snap.state) {
+        case ScannerState::Scan:
+            if (snap.all_mode) {
+                std::snprintf(buf, sizeof(buf), "ALL %3d%%", snap.sweep_progress);
+            } else {
+                std::snprintf(buf, sizeof(buf), "SWEEP %3d%%", snap.sweep_progress);
+            }
+            frac = snap.sweep_progress / 100.0f;
+            color = kHi;
+            break;
+        case ScannerState::Hang:
+            std::snprintf(buf, sizeof(buf), "NEXT IN %.1fS",
+                          std::max(0.0, snap.hang_left_s));
+            frac = snap.hang_s > 0.0f
+                       ? static_cast<float>(snap.hang_left_s / snap.hang_s)
+                       : 0.0f;
+            color = kMid;
+            break;
+        case ScannerState::Hold:
+            std::snprintf(buf, sizeof(buf), "HOLD SNR%2.0f %.1fS",
+                          std::max(0.0f, snap.snr_db), snap.duration_s);
+            bar = false;
+            color = kAmber;
+            break;
+        case ScannerState::Lock:
+            std::snprintf(buf, sizeof(buf), "LOCK SNR%2.0f %.1fS",
+                          std::max(0.0f, snap.snr_db), snap.duration_s);
+            bar = false;
+            color = kAmber;
+            break;
+        default:
+            bar = false;
+            break;
+    }
+    if (buf[0]) text(3, 54, buf, color);
+    if (bar) segmentBar(bx, by, bw, 4, frac, color, kGhost);
 }
 
 void ScannerView::drawParams(const ScannerSnapshot& snap) {
     char buf[48];
-    const int y1 = 147;
-    const int y2 = 158;
+    const int y1 = 148;
+    const int y2 = 159;
 
     text(2, y1, "RNG", kDim);
     if (snap.all_mode) {

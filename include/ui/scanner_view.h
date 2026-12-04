@@ -99,8 +99,9 @@ public:
 
 private:
     void drawTopBar(const ScannerSnapshot& snap);
+    void drawReadout(const ScannerSnapshot& snap);
+    void drawSweep(const ScannerSnapshot& snap);
     void drawSignals(const ScannerSnapshot& snap);
-    void drawScope(const ScannerSnapshot& snap);
     void drawParams(const ScannerSnapshot& snap);
 
     void text(int x, int y, const char* s, uint16_t color);
