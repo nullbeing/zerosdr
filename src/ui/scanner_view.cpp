@@ -410,13 +410,7 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
         mhz_x = 4 + static_cast<int>(f.size()) * 8 + 3;
     }
 
-    // Only the unit is reverse-video: a small ink tag with paper letters.
-    if (ui::retro()) {
-        fb_.fillRect(mhz_x - 2, 30, 22, 9, kHi);
-        text(mhz_x, 31, "MHZ", kBg);
-    } else {
-        text(mhz_x, 31, "MHZ", kDim);
-    }
+    text(mhz_x, 31, "MHZ", kDim);
 
     // Mode chip and signal id above the digits.
     const char* mode = scanner::modeName(snap.mode);
