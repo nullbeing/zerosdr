@@ -277,6 +277,7 @@ void AcarsUIRenderer::renderList(
         }
 
         int y = kListTop;
+        selected_row_y_ = -1;
         for (int index = first; index < count; ++index) {
             if (startsDay(index)) {
                 if (y + kDateHeight > kListBottom) break;
@@ -293,6 +294,8 @@ void AcarsUIRenderer::renderList(
             if (is_selected) {
                 fb_.fillRect(0, y - 1, 320, 12, kPanel);
                 fb_.fillRect(0, y - 1, 2, 12, kAccent);
+                selected_row_y_ = y - 1;
+                selected_row_h_ = 12;
             }
 
             const uint16_t color = is_selected ? 0xFFFF : kText;

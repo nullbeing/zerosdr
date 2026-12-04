@@ -61,6 +61,8 @@ public:
     int smallTextWidth(const char* text) const;
 
     uint16_t backgroundColor() const { return theme_.bg; }
+    int selectedRowY() const { return selected_row_y_; }
+    int selectedRowHeight() const { return selected_row_h_; }
 
 private:
     struct Theme {
@@ -76,6 +78,8 @@ private:
         uint16_t status_text;
     };
 
+    int selected_row_y_ = -1;
+    int selected_row_h_ = 18;
     mutable TtfText list_font_;
     mutable int list_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
 

@@ -254,7 +254,15 @@ void AcarsPage::render() {
             ui_.renderDetail(messages[static_cast<size_t>(index)],
                              detail_scroll_);
             if (help_visible_) ui_.renderHelp();
-            if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Amber);
+            if (ui::retro()) {
+                ui::applyPaper(fb_, ui::Paper::Amber, 18,
+                               help_visible_ ? -1 : 154);
+                if (!help_visible_ && ui_.selectedRowY() >= 0) {
+                    ui::invertPaperBand(fb_, ui::Paper::Amber,
+                                        ui_.selectedRowY(),
+                                        ui_.selectedRowHeight());
+                }
+            }
             fb_.update();
             return;
         }
@@ -270,6 +278,13 @@ void AcarsPage::render() {
                    controller_.messagesPerSecond(), channels_, gain_db_,
                    controller_.isRunning(), controller_.lastError());
     if (help_visible_) ui_.renderHelp();
-    if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Amber);
+    if (ui::retro()) {
+        ui::applyPaper(fb_, ui::Paper::Amber, 18,
+                       help_visible_ ? -1 : 154);
+        if (!help_visible_ && ui_.selectedRowY() >= 0) {
+            ui::invertPaperBand(fb_, ui::Paper::Amber, ui_.selectedRowY(),
+                                ui_.selectedRowHeight());
+        }
+    }
     fb_.update();
 }

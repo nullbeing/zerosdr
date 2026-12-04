@@ -501,6 +501,10 @@ void AprsPage::render() {
     if (help_visible_) ui_.renderHelp();
     if (ui::retro() && (view_ == View::List || view_ == View::Console)) {
         ui::applyPaper(fb_, ui::Paper::Green);
+        if (!help_visible_ && view_ == View::List && ui_.selectedRowY() >= 0) {
+            ui::invertPaperBand(fb_, ui::Paper::Green, ui_.selectedRowY(),
+                                ui_.selectedRowHeight());
+        }
     }
     fb_.update();
 }

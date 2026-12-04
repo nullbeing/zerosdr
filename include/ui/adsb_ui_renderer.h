@@ -48,6 +48,9 @@ public:
                          uint32_t crc_errors,
                          float max_range);
 
+    int selectedRowY() const { return selected_row_y_; }
+    int selectedRowHeight() const { return selected_row_h_; }
+
     /**
      * Render column headers
      */
@@ -97,6 +100,8 @@ public:
 
 private:
     // Anti-aliased font for status/detail text (loaded lazily).
+    int selected_row_y_ = -1;
+    int selected_row_h_ = 19;
     mutable TtfText ui_font_;
     mutable int ui_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
     void ensureUiFont() const;

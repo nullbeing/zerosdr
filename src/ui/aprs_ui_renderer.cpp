@@ -302,6 +302,7 @@ void AprsUIRenderer::renderList(
     drawListText(252, 33, "AGE", theme_.dim);
     fb_.fillRect(0, 37, kScreenWidth, 1, theme_.grid);
 
+    selected_row_y_ = -1;
     const int count = static_cast<int>(stations.size());
     const int first = std::max(0, std::min(scroll_offset,
                                            std::max(0, count - kVisibleRows)));
@@ -328,6 +329,8 @@ void AprsUIRenderer::renderList(
         if (selected) {
             fb_.fillRect(0, y - 1, kScreenWidth, kRowHeight, theme_.selected);
             fb_.fillRect(0, y - 1, 2, kRowHeight, theme_.accent);
+            selected_row_y_ = y - 1;
+            selected_row_h_ = kRowHeight;
         } else if (row & 1) {
             fb_.fillRect(0, y - 1, kScreenWidth, kRowHeight, theme_.panel);
         }

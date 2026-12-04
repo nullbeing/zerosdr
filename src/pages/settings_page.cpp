@@ -507,7 +507,15 @@ void SettingsPage::render() {
         drawText(bx + 8, by + 38, "ENTER OK   ESC CANCEL", COLOR_TEXT_DIM);
     }
 
-    if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Cream);
+    if (ui::retro()) {
+        ui::applyPaper(fb_, ui::Paper::Cream);
+        if (!editing_ && selected_ < static_cast<int>(items_.size()) &&
+            !items_[selected_].header) {
+            const int first = (selected_ >= visible) ? selected_ - visible + 1 : 0;
+            const int y = top + (selected_ - first) * row_h;
+            ui::invertPaperBand(fb_, ui::Paper::Cream, y - 2, row_h - 1);
+        }
+    }
     fb_.update();
 }
 

@@ -22,6 +22,9 @@ public:
     void renderDialog(const char* title, const char* message,
                       const char* hint);
 
+    int selectedRowY() const { return selected_row_y_; }
+    int selectedRowHeight() const { return selected_row_h_; }
+
 private:
     void drawChar(int x, int y, char c, uint16_t color);
     void drawText(int x, int y, const char* text, uint16_t color);
@@ -36,6 +39,8 @@ private:
     void drawPanel(int x, int y, int w, int h, uint16_t color);
 
     Framebuffer& fb_;
+    int selected_row_y_ = -1;
+    int selected_row_h_ = 12;
     mutable TtfText title_font_;
     mutable TtfText header_font_;
     mutable int font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro

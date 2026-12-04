@@ -158,6 +158,7 @@ void ADSBUIRenderer::renderAircraftList(const std::vector<AircraftState>& aircra
                                         int selected_index,
                                         int scroll_offset) {
     // Clear list area
+    selected_row_y_ = -1;
     fb_.fillRect(0, LIST_Y, 320, LIST_H, COLOR_BG_DARK);
 
     // Calculate visible range
@@ -174,6 +175,8 @@ void ADSBUIRenderer::renderAircraftList(const std::vector<AircraftState>& aircra
         // Highlight selected row
         if (is_selected) {
             fb_.fillRect(0, row_y, 320, ROW_HEIGHT, COLOR_SELECTED);
+            selected_row_y_ = row_y;
+            selected_row_h_ = ROW_HEIGHT;
         }
 
         uint16_t text_color = is_selected ? COLOR_TEXT_BRIGHT : COLOR_TEXT;

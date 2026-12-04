@@ -421,6 +421,10 @@ void ADSBPage::update(float delta_time) {
     if (!help_visible_) drawVolumeToast();
     if (ui::retro() && view_mode_ == VIEW_LIST) {
         ui::applyPaper(fb_, ui::Paper::Grey);
+        if (!help_visible_ && ui_.selectedRowY() >= 0) {
+            ui::invertPaperBand(fb_, ui::Paper::Grey, ui_.selectedRowY(),
+                                ui_.selectedRowHeight());
+        }
     }
     fb_.update();
 }

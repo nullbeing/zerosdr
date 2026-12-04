@@ -1003,6 +1003,11 @@ void SatPage::render() {
 
     if (ui::retro() && view_ == View::List) {
         ui::applyPaper(fb_, ui::Paper::Grey);
+        if (!help_ && selected_ >= first_ && selected_ < first_ + kRows) {
+            const int row = selected_ - first_;
+            ui::invertPaperBand(fb_, ui::Paper::Grey,
+                                kListY + row * kRowHeight, kRowHeight);
+        }
     }
     fb_.update();
 }

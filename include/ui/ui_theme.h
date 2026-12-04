@@ -30,8 +30,14 @@ bool loadRetroDisplay(TtfText& font, int pixel_size);
 bool loadAviationText(TtfText& font, int pixel_size, bool bold);
 
 // Remap the whole framebuffer to dark ink on `paper`. Red stays red so
-// alerts survive the conversion.
-void applyPaper(Framebuffer& fb, Paper paper);
+// alerts survive the conversion. Rows above `inverse_top` and from
+// `inverse_bottom` on can be drawn as reverse-video bars (ink background,
+// paper text); pass -1 to disable the bottom band.
+void applyPaper(Framebuffer& fb, Paper paper, int inverse_top = 0,
+                int inverse_bottom = -1);
+
+// Reverse one row band of an already-papered frame (selected list row).
+void invertPaperBand(Framebuffer& fb, Paper paper, int y, int h);
 
 }  // namespace ui
 
