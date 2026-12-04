@@ -400,22 +400,22 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     else if (snap.state == ScannerState::Hold) big = snap.active ? kHi : kAmber;
     const std::string f = hz ? mhz(hz) : std::string("---.---");
 
-    // In paper mode the big frequency sits in a reverse-video window, like
-    // a backlit segment display on a printed panel.
-    uint16_t ink = big;
-    if (ui::retro()) {
-        fb_.fillRect(0, 22, 146, 24, kHi);
-        ink = kBg;
-    }
-
+    int mhz_x = 0;
     if (ui::retro()) ensureBigFont();
     if (ui::retro() && big_font_.valid()) {
-        big_font_.draw(fb_, 4, 40, f.c_str(), ink);
-        const int fw = big_font_.textWidth(f.c_str());
-        text(4 + fw + 4, 31, "MHZ", ink);
+        big_font_.draw(fb_, 4, 40, f.c_str(), big);
+        mhz_x = 4 + big_font_.textWidth(f.c_str()) + 4;
     } else {
-        textBig(4, 24, f.c_str(), ink);
-        text(4 + static_cast<int>(f.size()) * 8 + 3, 31, "MHZ", ink);
+        textBig(4, 24, f.c_str(), big);
+        mhz_x = 4 + static_cast<int>(f.size()) * 8 + 3;
+    }
+
+    // Only the unit is reverse-video: a small ink tag with paper letters.
+    if (ui::retro()) {
+        fb_.fillRect(mhz_x - 2, 30, 22, 9, kHi);
+        text(mhz_x, 31, "MHZ", kBg);
+    } else {
+        text(mhz_x, 31, "MHZ", kDim);
     }
 
     // Mode chip and signal id above the digits.
