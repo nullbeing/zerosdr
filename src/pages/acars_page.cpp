@@ -258,7 +258,7 @@ void AcarsPage::render() {
                 ui::applyPaper(fb_, ui::Paper::Amber, 18,
                                help_visible_ ? -1 : 154);
                 if (!help_visible_ && ui_.selectedRowY() >= 0) {
-                    ui::invertPaperBand(fb_, ui::Paper::Amber,
+                    ui::tintPaperBand(fb_, ui::Paper::Amber,
                                         ui_.selectedRowY(),
                                         ui_.selectedRowHeight());
                 }
@@ -282,7 +282,7 @@ void AcarsPage::render() {
         ui::applyPaper(fb_, ui::Paper::Amber, 18,
                        help_visible_ ? -1 : 154);
         if (!help_visible_ && ui_.selectedRowY() >= 0) {
-            ui::invertPaperBand(fb_, ui::Paper::Amber, ui_.selectedRowY(),
+            ui::tintPaperBand(fb_, ui::Paper::Amber, ui_.selectedRowY(),
                                 ui_.selectedRowHeight());
         }
     }

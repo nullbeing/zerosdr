@@ -124,19 +124,17 @@ void applyPaper(Framebuffer& fb, Paper paper, int inverse_top,
     }
 }
 
-void invertPaperBand(Framebuffer& fb, Paper paper, int y, int h) {
+void tintPaperBand(Framebuffer& fb, Paper paper, int y, int h,
+                   float amount) {
     int pr, pg, pb, ir, ig, ib;
     paperInk(paper, pr, pg, pb, ir, ig, ib);
+    amount = std::clamp(amount, 0.0f, 1.0f);
 
     const int width = fb.getWidth() > 0 ? fb.getWidth() : 320;
     const int height = fb.getHeight();
     const int y0 = std::max(0, y);
     const int y1 = std::min(height, y + h);
     if (y1 <= y0) return;
-
-    const int span_r = std::max(1, pr - ir);
-    const int span_g = std::max(1, pg - ig);
-    const int span_b = std::max(1, pb - ib);
 
     uint16_t* px = fb.pixels();
     for (int row = y0; row < y1; ++row) {
@@ -146,25 +144,9 @@ void invertPaperBand(Framebuffer& fb, Paper paper, int y, int h) {
             const int r = ((c >> 11) & 0x1F) << 3;
             const int g = ((c >> 5) & 0x3F) << 2;
             const int b = (c & 0x1F) << 3;
-
-            // Recover how far the papered pixel is from paper towards ink,
-            // then swap the two ends.
-            double t = 0.0;
-            int n = 0;
-            if (span_r > 6) { t += double(pr - r) / span_r; ++n; }
-            if (span_g > 6) { t += double(pg - g) / span_g; ++n; }
-            if (span_b > 6) { t += double(pb - b) / span_b; ++n; }
-            if (n > 0) t /= n;
-            if (t < 0.0) t = 0.0;
-            if (t > 1.0) t = 1.0;
-
-            int R = static_cast<int>(ir * (1.0 - t) + pr * t);
-            int G = static_cast<int>(ig * (1.0 - t) + pg * t);
-            int B = static_cast<int>(ib * (1.0 - t) + pb * t);
-            if (r > 70 && r > 2 * g && r > 2 * b) {
-                // Keep alerts legible on the dark band.
-                R = 230; G = 90; B = 70;
-            }
+            const int R = static_cast<int>(r + (ir - r) * amount);
+            const int G = static_cast<int>(g + (ig - g) * amount);
+            const int B = static_cast<int>(b + (ib - b) * amount);
             px[i] = static_cast<uint16_t>(((R >> 3) << 11) | ((G >> 2) << 5) |
                                           (B >> 3));
         }

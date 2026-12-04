@@ -36,8 +36,10 @@ bool loadAviationText(TtfText& font, int pixel_size, bool bold);
 void applyPaper(Framebuffer& fb, Paper paper, int inverse_top = 0,
                 int inverse_bottom = -1);
 
-// Reverse one row band of an already-papered frame (selected list row).
-void invertPaperBand(Framebuffer& fb, Paper paper, int y, int h);
+// Darken one row band of an already-papered frame (selected list row).
+// `amount` is the blend towards the ink colour (0 = none, 1 = ink).
+void tintPaperBand(Framebuffer& fb, Paper paper, int y, int h,
+                   float amount = 0.12f);
 
 }  // namespace ui
 

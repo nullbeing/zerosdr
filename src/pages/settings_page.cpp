@@ -513,7 +513,7 @@ void SettingsPage::render() {
             !items_[selected_].header) {
             const int first = (selected_ >= visible) ? selected_ - visible + 1 : 0;
             const int y = top + (selected_ - first) * row_h;
-            ui::invertPaperBand(fb_, ui::Paper::Cream, y - 2, row_h - 1);
+            ui::tintPaperBand(fb_, ui::Paper::Cream, y - 2, row_h - 1);
         }
     }
     fb_.update();
