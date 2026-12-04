@@ -3,6 +3,7 @@
 
 #include "framebuffer.h"
 #include "scanner/scanner_dsp.h"
+#include "ui/ttf_text.h"
 
 #include <cstdint>
 #include <string>
@@ -112,9 +113,12 @@ private:
                     uint16_t off);
     void brackets(int x, int y, int w, int h, uint16_t color);
     void invertScreen();
+    void ensureBigFont();
 
     Framebuffer& fb_;
     bool inverted_ = false;
+    TtfText big_font_;
+    int big_font_theme_ = -1;
 };
 
 #endif  // SCANNER_VIEW_H

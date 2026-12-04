@@ -49,6 +49,37 @@ bool retro() {
 
 void refreshTheme() { g_retro = -1; }
 
+bool loadRetroText(TtfText& font, int pixel_size) {
+    static const char* const kCandidates[] = {
+        "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Medium.ttf",
+        "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Regular.ttf",
+        "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Text.ttf",
+    };
+    for (const char* path : kCandidates) {
+        if (font.load(path, pixel_size)) return true;
+    }
+    return loadDefaultUiFont(font, pixel_size);
+}
+
+bool loadRetroDisplay(TtfText& font, int pixel_size) {
+    static const char* const kCandidates[] = {
+        "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-SemiBold.ttf",
+        "/usr/share/fonts/truetype/ibm-plex/IBMPlexMono-Bold.ttf",
+    };
+    for (const char* path : kCandidates) {
+        if (font.load(path, pixel_size)) return true;
+    }
+    return loadRetroText(font, pixel_size);
+}
+
+bool loadAviationText(TtfText& font, int pixel_size, bool bold) {
+    const char* path = bold
+        ? "/usr/share/fonts/opentype/b612/B612Mono-Bold.otf"
+        : "/usr/share/fonts/opentype/b612/B612Mono-Regular.otf";
+    if (font.load(path, pixel_size)) return true;
+    return loadRetroText(font, pixel_size);
+}
+
 void applyPaper(Framebuffer& fb, Paper paper) {
     int pr, pg, pb, ir, ig, ib;
     paperInk(paper, pr, pg, pb, ir, ig, ib);

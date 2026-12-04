@@ -29,6 +29,9 @@ public:
     /** Load a font file at the given pixel height. */
     bool load(const char* path, int pixel_size);
 
+    /** Release the face and the glyph cache (for a theme change). */
+    void reset();
+
     bool valid() const { return face_ != nullptr; }
     int pixelSize() const { return pixel_size_; }
     int lineHeight() const { return height_; }

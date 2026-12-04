@@ -224,9 +224,13 @@ int AisUIRenderer::smallTextWidth(const char* text) const {
 }
 
 void AisUIRenderer::ensureListFont() const {
-    if (ui::retro()) return;
-    if (!list_font_loaded_) {
-        list_font_loaded_ = true;
+    const int want = ui::retro() ? 1 : 0;
+    if (list_font_theme_ == want) return;
+    list_font_theme_ = want;
+    list_font_.reset();
+    if (want) {
+        ui::loadRetroText(list_font_, 12);
+    } else {
         loadDefaultUiFont(list_font_, 12);
     }
 }
@@ -235,7 +239,7 @@ void AisUIRenderer::drawListText(int x, int baseline, const char* text,
                                  uint16_t color) {
     if (!text) return;
     ensureListFont();
-    if (!ui::retro() && list_font_.valid()) {
+    if (list_font_.valid()) {
         list_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawText(x, baseline - 12, text, color);
@@ -245,7 +249,7 @@ void AisUIRenderer::drawListText(int x, int baseline, const char* text,
 int AisUIRenderer::listTextWidth(const char* text) const {
     if (!text) return 0;
     ensureListFont();
-    if (!ui::retro() && list_font_.valid()) {
+    if (list_font_.valid()) {
         return list_font_.textWidth(text);
     }
     return getTextWidth(text);

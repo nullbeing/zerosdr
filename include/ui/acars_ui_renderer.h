@@ -38,7 +38,7 @@ private:
     Framebuffer& fb_;
     mutable TtfText title_font_;
     mutable TtfText header_font_;
-    mutable bool fonts_loaded_ = false;
+    mutable int font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
 
     static constexpr uint16_t kBg = 0x0841;
     static constexpr uint16_t kPanel = 0x10A2;

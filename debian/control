@@ -8,7 +8,7 @@ Standards-Version: 4.1.3
 Package: zerosdr
 Architecture: arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}, libasound2-plugins, curl
-Recommends: fonts-jetbrains-mono, satdump
+Recommends: fonts-jetbrains-mono, fonts-ibm-plex, fonts-b612, satdump
 Suggests: fonts-noto-cjk
 Description: Pocket SDR receiver for Cardputer Zero and Linux handhelds
  A graphical SDR application optimized for small SPI displays.

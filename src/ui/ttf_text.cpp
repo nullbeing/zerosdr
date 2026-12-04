@@ -39,7 +39,10 @@ bool loadDefaultUiFont(TtfText& font, int pixel_size) {
     return false;
 }
 
-TtfText::~TtfText() {
+TtfText::~TtfText() { reset(); }
+
+void TtfText::reset() {
+    cache_.clear();
     if (face_ != nullptr) {
         FT_Done_Face(face_);
         face_ = nullptr;
@@ -48,6 +51,8 @@ TtfText::~TtfText() {
         FT_Done_FreeType(library_);
         library_ = nullptr;
     }
+    pixel_size_ = 0;
+    height_ = 0;
 }
 
 bool TtfText::load(const char* path, int pixel_size) {

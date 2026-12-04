@@ -118,7 +118,7 @@ private:
     TtfText ui_font_;
     bool ui_font_loaded_ = false;
     TtfText freq_font_;
-    bool freq_font_loaded_ = false;
+    int freq_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
 
     // Tracking (RTL-SDR + demodulator)
     AudioDemodulator demod_;

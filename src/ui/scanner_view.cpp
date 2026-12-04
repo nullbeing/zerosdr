@@ -394,8 +394,17 @@ void ScannerView::drawScope(const ScannerSnapshot& snap) {
     else if (snap.state == ScannerState::Hang) big = kMid;
     else if (snap.state == ScannerState::Hold) big = snap.active ? kHi : kAmber;
     const std::string f = hz ? mhz(hz) : std::string("---.---");
-    textBig(3, 103, f.c_str(), big);
-    text(3 + static_cast<int>(f.size()) * 8 + 2, 111, "MHZ", kDim);
+    if (ui::retro()) {
+        ensureBigFont();
+    }
+    if (ui::retro() && big_font_.valid()) {
+        big_font_.draw(fb_, 3, 120, f.c_str(), big);
+        const int fw = big_font_.textWidth(f.c_str());
+        text(3 + fw + 3, 111, "MHZ", kDim);
+    } else {
+        textBig(3, 103, f.c_str(), big);
+        text(3 + static_cast<int>(f.size()) * 8 + 2, 111, "MHZ", kDim);
+    }
 
     // Mode chip + id.
     const char* mode = scanner::modeName(snap.mode);
@@ -626,4 +635,12 @@ void ScannerView::finishFrame() {
 
 void ScannerView::invertScreen() {
     ui::applyPaper(fb_, ui::Paper::Amber);
+}
+
+void ScannerView::ensureBigFont() {
+    const int want = ui::retro() ? 1 : 0;
+    if (big_font_theme_ == want) return;
+    big_font_theme_ = want;
+    big_font_.reset();
+    if (want) ui::loadRetroDisplay(big_font_, 24);
 }

@@ -729,7 +729,10 @@ Everything is stored in `~/.config/zerosdr/config.json`.
   `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
   Scanner and ACARS, green for the APRS list/console, cyan for the AIS
   list/console, cool grey for the ADSB and SAT lists, cream for Settings.
-  It also drops back to the bitmap fonts. Instrument pages (SDR, Spectrum,
+  Retro also uses IBM Plex Mono for the lists and the big readouts and
+  B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
+  falling back to the bitmap fonts when the packages are missing.
+  Instrument pages (SDR, Spectrum,
   RFI, ADSB radar/PFD, AIS plot/dossier, SAT sky/track, FAX and image views)
   keep their phosphor look in both themes. The Scanner `I` key still toggles
   paper in place.

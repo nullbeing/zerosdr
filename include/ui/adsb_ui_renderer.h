@@ -98,7 +98,7 @@ public:
 private:
     // Anti-aliased font for status/detail text (loaded lazily).
     mutable TtfText ui_font_;
-    mutable bool ui_font_loaded_ = false;
+    mutable int ui_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
     void ensureUiFont() const;
 
     // Layout constants (320x170 display) - adjusted for 8x16 font

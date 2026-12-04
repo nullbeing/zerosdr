@@ -77,7 +77,7 @@ private:
     };
 
     mutable TtfText list_font_;
-    mutable bool list_font_loaded_ = false;
+    mutable int list_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
 
     void renderStatusBar(uint64_t total_packets, float packets_per_minute,
                          int gain_tenths, bool agc, size_t stations,

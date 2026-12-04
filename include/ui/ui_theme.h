@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+#include "ui/ttf_text.h"
+
 class Framebuffer;
 
 // Modern / Retro appearance switch. Retro turns the text pages into
@@ -20,6 +22,12 @@ enum class Paper {
 
 bool retro();
 void refreshTheme();
+
+// Paper-mode faces. They fall back to the default UI font when the
+// packages are not installed.
+bool loadRetroText(TtfText& font, int pixel_size);
+bool loadRetroDisplay(TtfText& font, int pixel_size);
+bool loadAviationText(TtfText& font, int pixel_size, bool bold);
 
 // Remap the whole framebuffer to dark ink on `paper`. Red stays red so
 // alerts survive the conversion.

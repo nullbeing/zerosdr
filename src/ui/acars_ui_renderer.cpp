@@ -108,18 +108,26 @@ bool loadJetBrains(TtfText& font, int pixel_size) {
 }  // namespace
 
 void AcarsUIRenderer::ensureFonts() const {
-    if (ui::retro()) return;
-    if (fonts_loaded_) return;
-    fonts_loaded_ = true;
-    loadJetBrains(title_font_, 12);
-    loadJetBrains(header_font_, 10);
+    const int want = ui::retro() ? 1 : 0;
+    if (font_theme_ == want) return;
+    font_theme_ = want;
+    title_font_.reset();
+    header_font_.reset();
+    if (want) {
+        // Paper mode: the font Airbus designed for cockpit screens.
+        ui::loadAviationText(title_font_, 12, true);
+        ui::loadAviationText(header_font_, 10, false);
+    } else {
+        loadJetBrains(title_font_, 12);
+        loadJetBrains(header_font_, 10);
+    }
 }
 
 void AcarsUIRenderer::drawTitle(int x, int baseline, const char* text,
                                 uint16_t color) {
     if (!text) return;
     ensureFonts();
-    if (!ui::retro() && title_font_.valid()) {
+    if (title_font_.valid()) {
         title_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawText(x, baseline - 12, text, color);
@@ -129,16 +137,15 @@ void AcarsUIRenderer::drawTitle(int x, int baseline, const char* text,
 int AcarsUIRenderer::titleWidth(const char* text) const {
     if (!text) return 0;
     ensureFonts();
-    return (!ui::retro() && title_font_.valid())
-               ? title_font_.textWidth(text)
-               : static_cast<int>(std::strlen(text)) * 9;
+    return title_font_.valid() ? title_font_.textWidth(text)
+                               : static_cast<int>(std::strlen(text)) * 9;
 }
 
 void AcarsUIRenderer::drawHeader(int x, int baseline, const char* text,
                                  uint16_t color) {
     if (!text) return;
     ensureFonts();
-    if (!ui::retro() && header_font_.valid()) {
+    if (header_font_.valid()) {
         header_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawSmall(x, baseline - 8, text, color);

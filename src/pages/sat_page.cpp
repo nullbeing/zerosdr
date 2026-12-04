@@ -794,9 +794,11 @@ void SatPage::drawBarText(int baseline, const char* text, uint16_t color) {
 }
 
 bool SatPage::ensureFreqFont() {
-    if (ui::retro()) return false;
-    if (freq_font_loaded_) return freq_font_.valid();
-    freq_font_loaded_ = true;
+    const int want = ui::retro() ? 1 : 0;
+    if (freq_font_theme_ == want) return freq_font_.valid();
+    freq_font_theme_ = want;
+    freq_font_.reset();
+    if (want) return ui::loadRetroDisplay(freq_font_, 24);
     // JetBrains Mono for the big frequency readout; fall back to the other
     // monospace font and finally to the default UI sans.
     static const char* const kCandidates[] = {
