@@ -1,4 +1,5 @@
 #include "pages/adsb_page.h"
+#include "ui/ui_theme.h"
 #include "input_handler.h"
 #include "app_config.h"
 #include "system_volume.h"
@@ -418,6 +419,9 @@ void ADSBPage::update(float delta_time) {
     // Render current view
     renderCurrentView();
     if (!help_visible_) drawVolumeToast();
+    if (ui::retro() && view_mode_ == VIEW_LIST) {
+        ui::applyPaper(fb_, ui::Paper::Grey);
+    }
     fb_.update();
 }
 

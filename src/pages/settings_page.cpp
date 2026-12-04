@@ -1,6 +1,8 @@
 // Copyright 2026 zeroSDR contributors
 #include "pages/settings_page.h"
 
+#include "ui/ui_theme.h"
+
 #include "app_config.h"
 #include "font.h"
 #include "system_volume.h"
@@ -141,6 +143,12 @@ void SettingsPage::loadConfig() {
     if (aprs != data.end() && aprs->is_object()) {
         aprs_region_ = nearestAprsRegion(aprs->value("frequency", 144640000u));
     }
+
+    const auto ui_cfg = data.find("ui");
+    if (ui_cfg != data.end() && ui_cfg->is_object()) {
+        retro_theme_ = ui_cfg->value("theme", std::string("modern")) == "retro";
+    }
+    ui::refreshTheme();
 }
 
 void SettingsPage::saveConfig() {
@@ -179,7 +187,13 @@ void SettingsPage::saveConfig() {
     }
     data["aprs"]["frequency"] = kAprsRegions[aprs_region_].frequency_hz;
 
+    if (!data.contains("ui") || !data["ui"].is_object()) {
+        data["ui"] = nlohmann::json::object();
+    }
+    data["ui"]["theme"] = retro_theme_ ? "retro" : "modern";
+
     config.save();
+    ui::refreshTheme();
 }
 
 bool SettingsPage::isHidden(const std::string& page) const {
@@ -236,6 +250,7 @@ void SettingsPage::buildItems() {
 
     header("SYSTEM");
     row(Kind::Backlight, "Backlight");
+    row(Kind::Theme, "Theme");
 
     header("POSITION & MAP");
     row(Kind::Latitude, "Latitude");
@@ -439,6 +454,10 @@ void SettingsPage::render() {
             case Kind::Longitude:
                 std::snprintf(value, sizeof(value), "%.4f", longitude_);
                 break;
+            case Kind::Theme:
+                std::snprintf(value, sizeof(value), "%s",
+                              retro_theme_ ? "RETRO" : "MODERN");
+                break;
             case Kind::MapProvider:
                 std::snprintf(value, sizeof(value), "%s",
                               kMapProviders[map_provider_].label);
@@ -488,6 +507,7 @@ void SettingsPage::render() {
         drawText(bx + 8, by + 38, "ENTER OK   ESC CANCEL", COLOR_TEXT_DIM);
     }
 
+    if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Cream);
     fb_.update();
 }
 
@@ -566,6 +586,10 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                     applyBacklight((backlight_ < 0 ? 0 : backlight_) + dir * step);
                     break;
                 }
+                case Kind::Theme:
+                    retro_theme_ = !retro_theme_;
+                    saveConfig();
+                    break;
                 case Kind::MapProvider:
                     map_provider_ = (map_provider_ + dir + kMapProviderCount) %
                                     kMapProviderCount;
@@ -591,6 +615,11 @@ bool SettingsPage::handleInput(AppKeyCode key) {
                     break;
                 case Kind::PageVisibility:
                     toggleHidden(item.name);
+                    dirty_ = true;
+                    break;
+                case Kind::Theme:
+                    retro_theme_ = !retro_theme_;
+                    saveConfig();
                     dirty_ = true;
                     break;
                 case Kind::MapProvider:

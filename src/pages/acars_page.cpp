@@ -1,4 +1,5 @@
 #include "pages/acars_page.h"
+#include "ui/ui_theme.h"
 
 #include "app_config.h"
 
@@ -50,6 +51,7 @@ void AcarsPage::startDecoder() {
     if (!controller_.start(channels_, gain_db_, udp_port_)) {
         ui_.renderDialog("ACARS", controller_.lastError().c_str(),
                          "R RETRY / TAB");
+        if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Amber);
         fb_.update();
     }
 }
@@ -252,6 +254,7 @@ void AcarsPage::render() {
             ui_.renderDetail(messages[static_cast<size_t>(index)],
                              detail_scroll_);
             if (help_visible_) ui_.renderHelp();
+            if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Amber);
             fb_.update();
             return;
         }
@@ -267,5 +270,6 @@ void AcarsPage::render() {
                    controller_.messagesPerSecond(), channels_, gain_db_,
                    controller_.isRunning(), controller_.lastError());
     if (help_visible_) ui_.renderHelp();
+    if (ui::retro()) ui::applyPaper(fb_, ui::Paper::Amber);
     fb_.update();
 }

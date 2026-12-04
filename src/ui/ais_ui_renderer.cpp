@@ -1,4 +1,5 @@
 #include "ui/ais_ui_renderer.h"
+#include "ui/ui_theme.h"
 
 #include "font.h"
 #include "adsb/map_background.h"
@@ -223,6 +224,7 @@ int AisUIRenderer::smallTextWidth(const char* text) const {
 }
 
 void AisUIRenderer::ensureListFont() const {
+    if (ui::retro()) return;
     if (!list_font_loaded_) {
         list_font_loaded_ = true;
         loadDefaultUiFont(list_font_, 12);
@@ -233,7 +235,7 @@ void AisUIRenderer::drawListText(int x, int baseline, const char* text,
                                  uint16_t color) {
     if (!text) return;
     ensureListFont();
-    if (list_font_.valid()) {
+    if (!ui::retro() && list_font_.valid()) {
         list_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawText(x, baseline - 12, text, color);
@@ -243,7 +245,9 @@ void AisUIRenderer::drawListText(int x, int baseline, const char* text,
 int AisUIRenderer::listTextWidth(const char* text) const {
     if (!text) return 0;
     ensureListFont();
-    if (list_font_.valid()) return list_font_.textWidth(text);
+    if (!ui::retro() && list_font_.valid()) {
+        return list_font_.textWidth(text);
+    }
     return getTextWidth(text);
 }
 

@@ -1,4 +1,5 @@
 #include "pages/scanner_page.h"
+#include "ui/ui_theme.h"
 
 #include "app_config.h"
 
@@ -209,6 +210,7 @@ std::string ScannerPage::nextUserName() const {
 
 void ScannerPage::onEnter() {
     std::cout << "ScannerPage: entering" << std::endl;
+    view_.setInverted(ui::retro());
     {
         std::lock_guard<std::mutex> lock(mutex_);
         error_.clear();

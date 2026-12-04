@@ -1,4 +1,5 @@
 #include "pages/ais_page.h"
+#include "ui/ui_theme.h"
 
 #include "app_config.h"
 
@@ -354,6 +355,9 @@ void AisPage::render() {
     }
 
     if (help_visible_) ui_.renderHelp();
+    if (ui::retro() && (view_ == View::List || view_ == View::Console)) {
+        ui::applyPaper(fb_, ui::Paper::Cyan);
+    }
     fb_.update();
 }
 

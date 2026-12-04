@@ -1,4 +1,5 @@
 #include "ui/aprs_ui_renderer.h"
+#include "ui/ui_theme.h"
 
 #include "adsb/map_background.h"
 #include "aprs/aprs_symbols.h"
@@ -202,6 +203,7 @@ int AprsUIRenderer::smallTextWidth(const char* text) const {
 }
 
 void AprsUIRenderer::ensureListFont() const {
+    if (ui::retro()) return;
     if (!list_font_loaded_) {
         list_font_loaded_ = true;
         loadDefaultUiFont(list_font_, 12);
@@ -212,7 +214,7 @@ void AprsUIRenderer::drawListText(int x, int baseline, const char* text,
                                   uint16_t color) {
     if (!text) return;
     ensureListFont();
-    if (list_font_.valid()) {
+    if (!ui::retro() && list_font_.valid()) {
         list_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawText(x, baseline - 12, text, color);
@@ -222,7 +224,9 @@ void AprsUIRenderer::drawListText(int x, int baseline, const char* text,
 int AprsUIRenderer::listTextWidth(const char* text) const {
     if (!text) return 0;
     ensureListFont();
-    if (list_font_.valid()) return list_font_.textWidth(text);
+    if (!ui::retro() && list_font_.valid()) {
+        return list_font_.textWidth(text);
+    }
     return getTextWidth(text);
 }
 
@@ -242,8 +246,11 @@ void AprsUIRenderer::renderStatusBar(uint64_t total_packets,
     std::snprintf(buffer, sizeof(buffer), "%zu STA", stations);
     drawListText(138, 14, buffer, theme_.text);
 
+    // Follow the station count: the bitmap face used by Retro is wider than
+    // the anti-aliased one.
+    const int rate_x = 138 + listTextWidth(buffer) + 8;
     std::snprintf(buffer, sizeof(buffer), "%.1f/M", packets_per_minute);
-    drawListText(194, 14, buffer, theme_.dim);
+    drawListText(rate_x, 14, buffer, theme_.dim);
 
     if (agc) {
         std::snprintf(buffer, sizeof(buffer), "AUTO");

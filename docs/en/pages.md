@@ -716,7 +716,7 @@ Everything is stored in `~/.config/zerosdr/config.json`.
 
 | Section | Items |
 |---|---|
-| SYSTEM | Backlight (`←`/`→`) |
+| SYSTEM | Backlight (`←`/`→`), Theme: MODERN / RETRO |
 | POSITION & MAP | Latitude / Longitude (`ENTER` edits, ADSB / AIS / APRS / SAT share them), map source |
 | REGION | APRS frequency preset (China 144.640 / Europe 144.800 / US 144.390) |
 | MENU ITEMS | `ENTER` hides or shows that page in the `Tab` menu |
@@ -725,5 +725,13 @@ Everything is stored in `~/.config/zerosdr/config.json`.
 - Hidden pages are listed under `menu.hidden`; the remaining tiles flow up to
   fill the gap, five per row. **Settings itself can never be hidden**, and the
   RADAR shortcut disappears together with ADSB.
+- **Theme** switches the whole UI between MODERN and RETRO (stored as
+  `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
+  Scanner and ACARS, green for the APRS list/console, cyan for the AIS
+  list/console, cool grey for the ADSB and SAT lists, cream for Settings.
+  It also drops back to the bitmap fonts. Instrument pages (SDR, Spectrum,
+  RFI, ADSB radar/PFD, AIS plot/dossier, SAT sky/track, FAX and image views)
+  keep their phosphor look in both themes. The Scanner `I` key still toggles
+  paper in place.
 - The map background is always on; only its source can change.
 - `ESC` returns to the SDR page.

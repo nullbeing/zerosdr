@@ -490,7 +490,7 @@ CPU），页面在解码期间仍可操作。
 
 | 分区 | 项目 |
 |---|---|
-| SYSTEM | 背光（`←`/`→`） |
+| SYSTEM | 背光（`←`/`→`）、主题 MODERN / RETRO |
 | POSITION & MAP | 纬度 / 经度（`ENTER` 编辑，ADSB / AIS / APRS / SAT 共用），地图源 |
 | REGION | APRS 频率预设（中国 144.640 / 欧洲 144.800 / 美国 144.390） |
 | MENU ITEMS | `ENTER` 隐藏或显示该页面，只影响 `Tab` 菜单 |
@@ -498,5 +498,10 @@ CPU），页面在解码期间仍可操作。
 
 - 隐藏列表存在 `menu.hidden`；隐藏后后续图标顺位前移填补空位，仍保持一行五个；
   **设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
+- **主题**在 MODERN 与 RETRO 之间切换（保存在 `ui.theme`）。RETRO 把文字页画成
+  纸色底、深色字：扫描器/ACARS 用琥珀纸，APRS 列表和控制台用绿纸，AIS 列表和控制台
+  用青纸，ADSB/SAT 列表用冷灰纸，设置页用米白纸；字体同时回到点阵。SDR、频谱、RFI、
+  ADSB 雷达/PFD、AIS PLOT/DOSSIER、SAT 天空/跟踪、FAX 和图像页在两个主题下都保持
+  磷光样式。扫描器页的 `I` 键仍可单独切换纸色；
 - 地图背景固定开启，只能切换地图源；
 - `ESC` 返回 SDR 页。

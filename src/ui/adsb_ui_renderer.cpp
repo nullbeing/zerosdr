@@ -1,4 +1,5 @@
 #include "ui/adsb_ui_renderer.h"
+#include "ui/ui_theme.h"
 #include "font.h"
 #include <cstdio>
 #include <cstring>
@@ -105,6 +106,7 @@ int ADSBUIRenderer::getTextWidth(const char* text) const {
 }
 
 void ADSBUIRenderer::ensureUiFont() const {
+    if (ui::retro()) return;  // Retro keeps the bitmap face.
     if (!ui_font_loaded_) {
         ui_font_loaded_ = true;
         loadDefaultUiFont(ui_font_, 12);
@@ -123,7 +125,7 @@ void ADSBUIRenderer::renderStatusBar(int aircraft_count,
              aircraft_count, message_count, message_rate);
 
     ensureUiFont();
-    if (ui_font_.valid()) {
+    if (!ui::retro() && ui_font_.valid()) {
         ui_font_.draw(fb_, 2, STATUS_BAR_Y + 12, status,
                       COLOR_ADSB_STATUSBAR_TEXT);
     } else {
@@ -254,7 +256,7 @@ void ADSBUIRenderer::renderStatistics(uint32_t total_messages,
              total_messages, crc_errors, max_range);
 
     ensureUiFont();
-    if (ui_font_.valid()) {
+    if (!ui::retro() && ui_font_.valid()) {
         ui_font_.draw(fb_, 2, STATS_BAR_Y + 14, stats,
                       COLOR_ADSB_STATUSBAR_TEXT);
     } else {
@@ -334,7 +336,7 @@ void ADSBUIRenderer::renderAircraftDetail(const AircraftState& aircraft,
 
     for (size_t i = 0; i < lines.size(); i++) {
         if (y + LINE_HEIGHT > INFO_Y && y < INFO_H) {
-            if (ui_font_.valid()) {
+            if (!ui::retro() && ui_font_.valid()) {
                 ui_font_.draw(fb_, INFO_X + 5, y + 11, lines[i].c_str(),
                               COLOR_TEXT_BRIGHT);
             } else {

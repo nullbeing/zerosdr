@@ -1,4 +1,5 @@
 #include "ui/acars_ui_renderer.h"
+#include "ui/ui_theme.h"
 
 #include "acars/acars_labels.h"
 #include "acars/acars_parser.h"
@@ -107,6 +108,7 @@ bool loadJetBrains(TtfText& font, int pixel_size) {
 }  // namespace
 
 void AcarsUIRenderer::ensureFonts() const {
+    if (ui::retro()) return;
     if (fonts_loaded_) return;
     fonts_loaded_ = true;
     loadJetBrains(title_font_, 12);
@@ -117,7 +119,7 @@ void AcarsUIRenderer::drawTitle(int x, int baseline, const char* text,
                                 uint16_t color) {
     if (!text) return;
     ensureFonts();
-    if (title_font_.valid()) {
+    if (!ui::retro() && title_font_.valid()) {
         title_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawText(x, baseline - 12, text, color);
@@ -127,15 +129,16 @@ void AcarsUIRenderer::drawTitle(int x, int baseline, const char* text,
 int AcarsUIRenderer::titleWidth(const char* text) const {
     if (!text) return 0;
     ensureFonts();
-    return title_font_.valid() ? title_font_.textWidth(text)
-                               : static_cast<int>(std::strlen(text)) * 9;
+    return (!ui::retro() && title_font_.valid())
+               ? title_font_.textWidth(text)
+               : static_cast<int>(std::strlen(text)) * 9;
 }
 
 void AcarsUIRenderer::drawHeader(int x, int baseline, const char* text,
                                  uint16_t color) {
     if (!text) return;
     ensureFonts();
-    if (header_font_.valid()) {
+    if (!ui::retro() && header_font_.valid()) {
         header_font_.draw(fb_, x, baseline, text, color);
     } else {
         drawSmall(x, baseline - 8, text, color);

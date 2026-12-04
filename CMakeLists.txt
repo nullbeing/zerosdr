@@ -151,6 +151,7 @@ set(SOURCES
     src/ui/acars_ui_renderer.cpp
     src/ui/fax_ui_renderer.cpp
     src/ui/scanner_view.cpp
+    src/ui/ui_theme.cpp
     src/ui/ttf_text.cpp
 
     # Hardware

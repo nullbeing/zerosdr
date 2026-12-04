@@ -39,6 +39,7 @@ private:
     enum class Kind {
         Volume,
         Backlight,
+        Theme,
         Latitude,
         Longitude,
         MapProvider,
@@ -83,6 +84,7 @@ private:
     double latitude_ = 0.0;
     double longitude_ = 0.0;
     int map_provider_ = 0;
+    bool retro_theme_ = false;
     bool map_enabled_ = true;
     double map_dim_ = 0.0;  // map.dim is a 0..1 blend factor
     int aprs_region_ = 0;

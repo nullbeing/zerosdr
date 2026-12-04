@@ -20,6 +20,7 @@
 //   dab      - stations found by the DAB/DAB+ receiver
 //   imu      - enabled, heading_up, offset_deg, invert (radar compass)
 //   map      - enabled, provider, url_template, proxy, dim, cache_hours
+//   ui       - theme (modern | retro: paper mode for the text pages)
 //
 // On first load the legacy sdr_settings.json / spectrum_range.txt /
 // adsb_config.json / guide.json files are imported once.

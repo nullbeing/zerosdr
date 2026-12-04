@@ -1,4 +1,5 @@
 #include "ui/scanner_view.h"
+#include "ui/ui_theme.h"
 
 #include "font.h"
 
@@ -624,17 +625,5 @@ void ScannerView::finishFrame() {
 }
 
 void ScannerView::invertScreen() {
-    uint16_t* px = fb_.pixels();
-    const int n = fb_.pixelCount();
-    for (int i = 0; i < n; ++i) {
-        const uint16_t c = px[i];
-        const int r = ((c >> 11) & 0x1F) << 3;
-        const int g = ((c >> 5) & 0x3F) << 2;
-        const int b = (c & 0x1F) << 3;
-        const int luma = (77 * r + 150 * g + 29 * b) >> 8;
-        const int f = 255 - luma;
-        const int R = f;
-        const int G = (152 * f) / 255;
-        px[i] = static_cast<uint16_t>(((R >> 3) << 11) | ((G >> 2) << 5));
-    }
+    ui::applyPaper(fb_, ui::Paper::Amber);
 }

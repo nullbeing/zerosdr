@@ -1,6 +1,8 @@
 // Copyright 2026 zeroSDR contributors
 #include "pages/sat_page.h"
 
+#include "ui/ui_theme.h"
+
 #include "app_config.h"
 #include "font.h"
 #include "sat/frequencies.h"
@@ -792,6 +794,7 @@ void SatPage::drawBarText(int baseline, const char* text, uint16_t color) {
 }
 
 bool SatPage::ensureFreqFont() {
+    if (ui::retro()) return false;
     if (freq_font_loaded_) return freq_font_.valid();
     freq_font_loaded_ = true;
     // JetBrains Mono for the big frequency readout; fall back to the other
@@ -996,6 +999,9 @@ void SatPage::render() {
     }
     drawBarText(kStatsY + 13, bottom, COLOR_ADSB_STATUSBAR_TEXT);
 
+    if (ui::retro() && view_ == View::List) {
+        ui::applyPaper(fb_, ui::Paper::Grey);
+    }
     fb_.update();
 }
 void SatPage::renderList() {
