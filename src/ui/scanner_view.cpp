@@ -400,14 +400,22 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     else if (snap.state == ScannerState::Hold) big = snap.active ? kHi : kAmber;
     const std::string f = hz ? mhz(hz) : std::string("---.---");
 
+    // In paper mode the big frequency sits in a reverse-video window, like
+    // a backlit segment display on a printed panel.
+    uint16_t ink = big;
+    if (ui::retro()) {
+        fb_.fillRect(0, 22, 146, 24, kHi);
+        ink = kBg;
+    }
+
     if (ui::retro()) ensureBigFont();
     if (ui::retro() && big_font_.valid()) {
-        big_font_.draw(fb_, 4, 40, f.c_str(), big);
+        big_font_.draw(fb_, 4, 40, f.c_str(), ink);
         const int fw = big_font_.textWidth(f.c_str());
-        text(4 + fw + 4, 31, "MHZ", kDim);
+        text(4 + fw + 4, 31, "MHZ", ink);
     } else {
-        textBig(4, 24, f.c_str(), big);
-        text(4 + static_cast<int>(f.size()) * 8 + 3, 31, "MHZ", kDim);
+        textBig(4, 24, f.c_str(), ink);
+        text(4 + static_cast<int>(f.size()) * 8 + 3, 31, "MHZ", ink);
     }
 
     // Mode chip and signal id above the digits.
