@@ -820,6 +820,7 @@ void ScannerPage::fillSnapshot(ScannerSnapshot& snap) {
 void ScannerPage::update(float delta_time) {
     if (editing_) {
         view_.drawEditor(editor_);
+        view_.finishFrame();
         fb_.update();
         return;
     }
@@ -868,6 +869,7 @@ void ScannerPage::update(float delta_time) {
     fillSnapshot(snapshot_);
     view_.draw(snapshot_);
     if (help_visible_) view_.drawHelp();
+    view_.finishFrame();
     fb_.update();
 }
 
@@ -930,6 +932,10 @@ bool ScannerPage::handleKey(AppKeyCode key) {
     switch (key) {
         case APPKEY_H:
             help_visible_ = true;
+            return true;
+        case APPKEY_I:
+            view_.setInverted(!view_.isInverted());
+            showToast(view_.isInverted() ? "INVERSE VIDEO" : "NORMAL VIDEO");
             return true;
         case APPKEY_SPACE:
             if (!tuned) {
