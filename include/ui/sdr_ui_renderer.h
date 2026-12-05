@@ -97,6 +97,7 @@ private:
     // Dynamic range tracking for waterfall color mapping
     float wf_floor_;   // dB floor (smoothed)
     float wf_ceiling_; // dB ceiling (smoothed)
+    bool retro_ = false;  // cached for the per-pixel waterfall ramp
 
     // Helper methods
     void drawSpectrumGraph(const std::vector<float>& mag, int x, int y, int w, int h,

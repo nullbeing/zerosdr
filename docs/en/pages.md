@@ -759,7 +759,9 @@ Everything is stored in `~/.config/zerosdr/config.json`.
   AIS plot/dossier, SAT sky/track and image views) keep their phosphor look
   in both themes. SDR, Spectrum, RFI and FAX follow the theme: RETRO
   draws them on the amber sheet with ink traces, thermal waterfalls and
-  reverse-video status bars. The FAX page follows the switch: RETRO
+  reverse-video status bars. The SDR graph sits in a slightly darker amber
+  window with a pen-style ink trace and a light thermal waterfall, so the
+  page stays bright instead of turning into a black instrument. The FAX page follows the switch: RETRO
   gives it amber paper with a thermal-grey waterfall and a paper/ink duotone
   chart; MODERN keeps the dark instrument palette. The Scanner `I` key still toggles
   paper in place.
