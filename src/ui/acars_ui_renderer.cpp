@@ -554,7 +554,7 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
         const int hy = map_head_y - off;
         const int my = map_y - off;
         if (my < content_bottom && my + map_h > content_top) {
-            map->request(decoded.latitude, decoded.longitude, 60.0f, 9);
+            map->request(decoded.latitude, decoded.longitude, 30.0f, 10);
             if (visible(hy, 9)) {
                 char header[48];
                 std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
@@ -596,7 +596,7 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
 
 void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map) {
     if (map == nullptr || map_row_y_ < 0) return;
-    map->request(map_lat_, map_lon_, 60.0f, 9);
+    map->request(map_lat_, map_lon_, 30.0f, 10);
     if (!map->hasImage()) return;
 
     constexpr int kTop = 21;
@@ -608,7 +608,7 @@ void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map) {
                 fb.pixels() + static_cast<size_t>(kBottom) * 320,
                 bottom.size() * sizeof(uint16_t));
 
-    map->drawRectLight(fb, 0, map_row_y_, 320, 100, 35.0f);
+    map->drawRectLight(fb, 0, map_row_y_, 320, 100, 20.0f);
 
     std::memcpy(fb.pixels(), top.data(), top.size() * sizeof(uint16_t));
     std::memcpy(fb.pixels() + static_cast<size_t>(kBottom) * 320,
