@@ -41,6 +41,7 @@ void AcarsPage::loadConfig() {
             }
         }
         gain_db_ = acars.value("gain", gain_db_);
+        map_zoom_ = std::clamp(acars.value("map_zoom", 9), 9, 15);
         udp_port_ = acars.value("udp_port", udp_port_);
     }
     if (channels_.empty()) {
@@ -224,6 +225,18 @@ bool AcarsPage::handleInput(AppKeyCode key) {
             }
             return true;
 
+        case APPKEY_I:
+        case APPKEY_O:
+            if (view_ != View::Detail) return false;
+            map_zoom_ = std::clamp(
+                map_zoom_ + (key == APPKEY_I ? 1 : -1), 9, 15);
+            {
+                auto& data = AppConfig::instance().data();
+                data["acars"]["map_zoom"] = map_zoom_;
+                AppConfig::instance().save();
+            }
+            return true;
+
         case APPKEY_R:
             restartDecoder();
             return true;
@@ -253,7 +266,7 @@ void AcarsPage::render() {
             }
             selected_index_ = index;
             ui_.renderDetail(messages[static_cast<size_t>(index)],
-                             detail_scroll_, &map_bg_);
+                             detail_scroll_, &map_bg_, map_zoom_);
             if (help_visible_) ui_.renderHelp();
             if (ui::retro()) {
                 ui::applyPaper(fb_, ui::Paper::Amber, 18,
@@ -264,7 +277,9 @@ void AcarsPage::render() {
                                         ui_.selectedRowHeight());
                 }
             }
-            if (!help_visible_) ui_.drawDetailMap(fb_, &map_bg_);
+            if (!help_visible_) {
+                ui_.drawDetailMap(fb_, &map_bg_, map_zoom_);
+            }
             fb_.update();
             return;
         }

@@ -20,7 +20,7 @@ public:
                     const std::vector<float>& channels, float gain_db,
                     bool running, const std::string& error);
     void renderDetail(const acars::Message& message, int& scroll,
-                      MapBackground* map = nullptr);
+                      MapBackground* map = nullptr, int map_zoom = 9);
     void renderHelp();
     void renderDialog(const char* title, const char* message,
                       const char* hint);
@@ -29,7 +29,7 @@ public:
     int selectedRowHeight() const { return selected_row_h_; }
 
     // Draw the detail map as a normal raster patch (after the paper pass).
-    void drawDetailMap(Framebuffer& fb, MapBackground* map);
+    void drawDetailMap(Framebuffer& fb, MapBackground* map, int map_zoom = 9);
 
 private:
     void drawChar(int x, int y, char c, uint16_t color);

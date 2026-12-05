@@ -55,6 +55,7 @@ private:
     int selected_index_ = 0;
     uint64_t detail_seq_ = 0;
     int detail_scroll_ = 0;
+    int map_zoom_ = 9;
     bool help_visible_ = false;
     AppKeyCode held_nav_key_ = APPKEY_NONE;
     float nav_repeat_accum_ = 0.0f;

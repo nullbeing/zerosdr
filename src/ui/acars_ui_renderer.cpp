@@ -369,8 +369,18 @@ void AcarsUIRenderer::renderList(
     drawSmall(320 - smallWidth(hint) - 2, 158, hint, kDim);
 }
 
+namespace {
+float acarsMapRangeKm(int zoom) {
+    static const float kRanges[] = {35.0f, 17.5f, 8.75f, 4.4f,
+                                    2.2f,  1.1f,  0.55f};
+    const int z = std::max(9, std::min(15, zoom)) - 9;
+    return kRanges[z];
+}
+}  // namespace
+
 void AcarsUIRenderer::renderDetail(const acars::Message& message,
-                                   int& scroll, MapBackground* map) {
+                                   int& scroll, MapBackground* map,
+                                   int map_zoom) {
     fb_.fillRect(0, 0, 320, 170, kBg);
 
     std::string title = message.flight;
@@ -554,14 +564,17 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
         const int hy = map_head_y - off;
         const int my = map_y - off;
         if (my < content_bottom && my + map_h > content_top) {
-            map->request(decoded.latitude, decoded.longitude, 30.0f, 10);
+            map->request(decoded.latitude, decoded.longitude,
+                         acarsMapRangeKm(map_zoom), map_zoom);
             if (visible(hy, 9)) {
                 char header[48];
-                std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
+                std::snprintf(header, sizeof(header),
+                              "MAP  %.3f%c  %.3f%c  Z%d",
                               std::fabs(decoded.latitude),
                               decoded.latitude >= 0.0 ? 'N' : 'S',
                               std::fabs(decoded.longitude),
-                              decoded.longitude >= 0.0 ? 'E' : 'W');
+                              decoded.longitude >= 0.0 ? 'E' : 'W',
+                              map_zoom);
                 drawSmall(2, hy, header, kAccent);
             }
             map_row_y_ = my;
@@ -583,7 +596,7 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
         fb_.fillRect(317, pos, 2, thumb, kDim);
     }
 
-    drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  ESC  H", kDim);
+    drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  I/O ZOOM  H", kDim);
     if (has_map && scroll < max_scroll) {
         drawSmall(320 - smallWidth("v MAP") - 2, 160, "v MAP", kDim);
     } else if (scroll > 0) {
@@ -594,9 +607,10 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     }
 }
 
-void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map) {
+void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map,
+                                    int map_zoom) {
     if (map == nullptr || map_row_y_ < 0) return;
-    map->request(map_lat_, map_lon_, 30.0f, 10);
+    map->request(map_lat_, map_lon_, acarsMapRangeKm(map_zoom), map_zoom);
     if (!map->hasImage()) return;
 
     constexpr int kTop = 21;
@@ -608,7 +622,8 @@ void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map) {
                 fb.pixels() + static_cast<size_t>(kBottom) * 320,
                 bottom.size() * sizeof(uint16_t));
 
-    map->drawRectLight(fb, 0, map_row_y_, 320, 100, 20.0f);
+    map->drawRectLight(fb, 0, map_row_y_, 320, 100,
+                       acarsMapRangeKm(map_zoom));
 
     std::memcpy(fb.pixels(), top.data(), top.size() * sizeof(uint16_t));
     std::memcpy(fb.pixels() + static_cast<size_t>(kBottom) * 320,
@@ -624,7 +639,7 @@ void AcarsUIRenderer::renderHelp() {
         "UP/DN   SELECT OR SCROLL",
         "LEFT/RIGHT  PREV / NEXT MSG",
         "R       RESTART DECODER",
-        "FN+P    SCREENSHOT",
+        "I / O   MAP ZOOM IN / OUT",
         "TAB     PAGE MENU",
         "ESC     BACK / CLOSE",
         "",
