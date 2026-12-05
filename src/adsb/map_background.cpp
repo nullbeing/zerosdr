@@ -755,14 +755,19 @@ void MapBackground::drawRectLines(Framebuffer& fb, int x, int y, int w,
 
     const bool use_light = !image->light.empty();
     const std::vector<uint16_t>& src = use_light ? image->light : image->pixels;
-    const auto lumaAt = [&](int mx, int my) -> int {
+    const auto rgbAt = [&](int mx, int my, int& r, int& g, int& b) {
         if (mx < 0 || mx >= image->width || my < 0 || my >= image->height) {
-            return 0;
+            r = g = b = 0;
+            return;
         }
         const uint16_t c = src[(size_t)my * image->width + mx];
-        const int r = ((c >> 11) & 0x1F) << 3;
-        const int g = ((c >> 5) & 0x3F) << 2;
-        const int b = (c & 0x1F) << 3;
+        r = ((c >> 11) & 0x1F) << 3;
+        g = ((c >> 5) & 0x3F) << 2;
+        b = (c & 0x1F) << 3;
+    };
+    const auto lumaAt = [&](int mx, int my) -> int {
+        int r, g, b;
+        rgbAt(mx, my, r, g, b);
         return (77 * r + 150 * g + 29 * b) >> 8;
     };
 
@@ -782,9 +787,24 @@ void MapBackground::drawRectLines(Framebuffer& fb, int x, int y, int w,
             const int edge = std::abs(gx) + std::abs(gy);
             bool draw;
             if (use_light) {
-                // Light tiles: keep only edges so the map reads as ink lines
-                // instead of filled land/sea blocks.
-                draw = (edge > 42);
+                // Light tiles: solid labels (dark ink) plus per-channel
+                // colour edges, which catch white roads on a pale basemap
+                // that a luma Sobel misses.
+                int r0, g0, b0, r1, g1, b1, r2, g2, b2;
+                int ce = 0;
+                for (int c = 0; c < 3; ++c) {
+                    rgbAt(mx - 1, my, r0, g0, b0);
+                    rgbAt(mx + 1, my, r1, g1, b1);
+                    const int xd = std::abs((c == 0 ? r0 : (c == 1 ? g0 : b0)) -
+                                            (c == 0 ? r1 : (c == 1 ? g1 : b1)));
+                    rgbAt(mx, my - 1, r0, g0, b0);
+                    rgbAt(mx, my + 1, r2, g2, b2);
+                    const int yd = std::abs((c == 0 ? r0 : (c == 1 ? g0 : b0)) -
+                                            (c == 0 ? r2 : (c == 1 ? g2 : b2)));
+                    ce += xd + yd;
+                }
+                (void)edge;
+                draw = (l < 150) || (ce > 60);
             } else {
                 draw = (l > 78) || (edge > 40 && l > 28);
             }

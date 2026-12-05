@@ -250,6 +250,8 @@ thin scrollbar on the right shows the position. The map uses the configured
 tile source (ESRI/Amap/OSM) but is redrawn as monochrome line art in a single
 ink colour (coastlines, roads, label edges) so it fits the paper theme; the
 first view downloads the patch and shows `MAP LOADING...` until it arrives.
+The map is requested at zoom 13 and drawn 1:1, about 5.8 x 1.8 km around the
+position, so street names and roads are readable on the 320 px panel.
 
 Frames the ACARS link layer repeats are merged into one row with an `xN`
 counter, and multi-block messages (`msgno` suffix A, B, C ...) are reassembled

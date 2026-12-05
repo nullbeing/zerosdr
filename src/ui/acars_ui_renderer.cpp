@@ -553,7 +553,7 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
         const int hy = map_head_y - off;
         const int my = map_y - off;
         if (my < content_bottom && my + map_h > content_top) {
-            map->request(decoded.latitude, decoded.longitude, 60.0f, 9);
+            map->request(decoded.latitude, decoded.longitude, 1.0f, 13);
 
             // Keep the title bar and the footer untouched by the map.
             std::vector<uint16_t> top(static_cast<size_t>(content_top) * 320);
@@ -574,7 +574,7 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
                               decoded.longitude >= 0.0 ? 'E' : 'W');
                 drawSmall(2, hy, header, kAccent);
             }
-            map->drawRectLines(fb_, 0, my, 320, map_h, 35.0f, kText);
+            map->drawRectLines(fb_, 0, my, 320, map_h, 0.9f, kText);
             if (!map->hasImage()) {
                 drawSmall(160 - smallWidth("MAP LOADING...") / 2,
                           my + map_h / 2, "MAP LOADING...", kDim);
