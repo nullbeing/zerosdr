@@ -244,12 +244,12 @@ latitude/longitude, departure/arrival airport, report time and an explicit
 formats that need airline tables (POX tail fields, ARINC 622 internals,
 ADS-C binary payloads) are left as text.
 
-When a message decodes a position, scrolling past the end of the text opens
-a **MAP** page centred on that position. It uses the configured tile source
-(ESRI/Amap/OSM) but is redrawn as monochrome line art in a single ink colour
-(edges, coastlines and roads) so it fits the paper theme; the first view
-downloads the patch and shows `MAP LOADING...` until it arrives. `UP`/`DN`
-scrolls back to the text.
+When a message decodes a position, a full-width **MAP** flows directly below
+the message text, like a web page: `UP`/`DN` scrolls the whole document and a
+thin scrollbar on the right shows the position. The map uses the configured
+tile source (ESRI/Amap/OSM) but is redrawn as monochrome line art in a single
+ink colour (coastlines, roads, label edges) so it fits the paper theme; the
+first view downloads the patch and shows `MAP LOADING...` until it arrives.
 
 Frames the ACARS link layer repeats are merged into one row with an `xN`
 counter, and multi-block messages (`msgno` suffix A, B, C ...) are reassembled

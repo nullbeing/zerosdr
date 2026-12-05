@@ -132,9 +132,9 @@ void AcarsPage::applyNavKey(AppKeyCode key) {
     }
 
     if (key == APPKEY_UP) {
-        if (detail_scroll_ > 0) --detail_scroll_;
+        detail_scroll_ = std::max(0, detail_scroll_ - 10);
     } else if (key == APPKEY_DOWN) {
-        ++detail_scroll_;
+        detail_scroll_ += 10;
     } else if (key == APPKEY_LEFT || key == APPKEY_RIGHT) {
         const auto messages = controller_.snapshot();
         stepDetail(messages, key == APPKEY_LEFT ? -1 : 1);

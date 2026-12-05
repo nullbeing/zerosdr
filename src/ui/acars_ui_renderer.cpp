@@ -382,31 +382,27 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     std::snprintf(right, sizeof(right), "%s  %.3f", label.c_str(),
                   message.freq_mhz);
     drawTitle(320 - titleWidth(right) - 2, 15, right, kText);
+    fb_.fillRect(0, 19, 320, 1, kGrid);
 
     const std::string meaning = acars::labelDescription(message.label);
-    if (!meaning.empty()) {
-        drawSmall(2, 19, meaning.c_str(), kAccent);
-    }
+    const acars::Decoded decoded = acars::decodeText(message);
+    const bool has_block = decoded.kind != acars::Kind::FreeText;
+    const bool has_map = map != nullptr && decoded.has_position;
 
-    char meta[64];
     char repeats[12] = "";
     if (message.repeat_count > 1) {
         std::snprintf(repeats, sizeof(repeats), "  x%u",
                       static_cast<unsigned>(message.repeat_count));
     }
+    char meta[64];
     std::snprintf(meta, sizeof(meta), "%s  %s  L:%d%s",
                   clockString(message.timestamp).c_str(),
                   message.tail.empty() ? "--" : message.tail.c_str(),
                   static_cast<int>(message.level), repeats);
-    drawSmall(2, 28, meta, kDim);
-
     char meta2[48];
     std::snprintf(meta2, sizeof(meta2), "MODE %s  ERR %d%s",
                   message.mode.empty() ? "-" : message.mode.c_str(),
                   message.error, message.ack ? "  ACK" : "");
-    drawSmall(320 - smallWidth(meta2) - 2, 28, meta2, kDim);
-
-    // acarsdec reports a zero-based channel index.
     char meta3[64];
     std::snprintf(meta3, sizeof(meta3), "SUB %s  BLK %s  MSG %s  CH %d%s",
                   message.sublabel.empty() ? "--" : message.sublabel.c_str(),
@@ -414,17 +410,11 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
                   message.msgno.empty() ? "---" : message.msgno.c_str(),
                   message.channel + 1,
                   message.block_count > 1 ? "  MULTI" : "");
-    drawSmall(2, 38, meta3, kDim);
-    fb_.fillRect(0, 47, 320, 1, kGrid);
 
-    // Structured summary of the payload, when one was recognised. The raw
-    // text below is always the authority; this block never hides it.
-    const acars::Decoded decoded = acars::decodeText(message);
-    const bool has_block = decoded.kind != acars::Kind::FreeText;
-    int text_top = 50;
-    int visible = 10;
+    char head[48] = "";
+    std::string detail;
+    std::string route_names;
     if (has_block) {
-        char head[48];
         if (!decoded.subtype.empty()) {
             std::snprintf(head, sizeof(head), "%s  %s",
                           acars::kindName(decoded.kind),
@@ -433,9 +423,6 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
             std::snprintf(head, sizeof(head), "%s",
                           acars::kindName(decoded.kind));
         }
-        drawSmall(2, 49, head, kAccent);
-
-        std::string detail;
         if (decoded.has_position) {
             char coord[32];
             std::snprintf(coord, sizeof(coord), "%.4f%c %.4f%c",
@@ -464,11 +451,6 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
             detail += altitude;
         }
         if (detail.size() > 44) detail.resize(44);
-        if (!detail.empty()) drawSmall(2, 58, detail.c_str(), kText);
-
-        // Resolve the route codes to city names when the bundled airport
-        // table knows both ends; unknown airports keep the codes only.
-        std::string route_names;
         if (!decoded.origin.empty() && !decoded.destination.empty()) {
             const std::string from = airportLabel(decoded.origin);
             const std::string to = airportLabel(decoded.destination);
@@ -477,61 +459,151 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
                 if (route_names.size() > 44) route_names.resize(44);
             }
         }
-        if (!route_names.empty()) {
-            drawSmall(2, 67, route_names.c_str(), kText);
-            fb_.fillRect(0, 77, 320, 1, kGrid);
-            text_top = 80;
-            visible = 7;
-        } else {
-            fb_.fillRect(0, 68, 320, 1, kGrid);
-            text_top = 71;
-            visible = 8;
-        }
     }
 
     const auto lines = wrapText(message.text, 45);
-    const int max_scroll =
-        std::max(0, static_cast<int>(lines.size()) - visible);
-    const bool has_map = map != nullptr && decoded.has_position;
-    const int map_page = max_scroll + 1;
-    scroll = std::max(0, std::min(scroll, has_map ? map_page : max_scroll));
 
-    if (has_map && scroll == map_page) {
-        fb_.fillRect(0, 47, 320, 113, kBg);
-        map->request(decoded.latitude, decoded.longitude, 60.0f);
-        char header[48];
-        std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
-                      std::fabs(decoded.latitude),
-                      decoded.latitude >= 0.0 ? 'N' : 'S',
-                      std::fabs(decoded.longitude),
-                      decoded.longitude >= 0.0 ? 'E' : 'W');
-        drawSmall(2, 50, header, kAccent);
-        fb_.drawRect(59, 59, 202, 92, kDim);
-        map->drawRectLines(fb_, 60, 60, 200, 90, 60.0f, kText);
-        if (!map->hasImage()) {
-            const char* wait = "MAP LOADING...";
-            drawSmall(320 / 2 - smallWidth(wait) / 2, 100, wait, kDim);
+    // Document layout: everything below the title bar scrolls, with the map
+    // flowing straight after the text like a web page.
+    int y = 21;
+    const int meaning_y = y;
+    if (!meaning.empty()) y += 9;
+    const int meta_y = y;
+    y += 9;
+    const int meta3_y = y;
+    y += 9;
+    const int rule1_y = y + 1;
+    y += 4;
+
+    int head_y = 0;
+    int detail_y = 0;
+    int route_y = 0;
+    int rule2_y = 0;
+    if (has_block) {
+        head_y = y;
+        y += 9;
+        if (!detail.empty()) {
+            detail_y = y;
+            y += 9;
         }
-        drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  ESC  H", kDim);
-        drawSmall(320 - smallWidth("MAP") - 2, 160, "MAP", kAccent);
-        return;
+        if (!route_names.empty()) {
+            route_y = y;
+            y += 9;
+        }
+        rule2_y = y;
+        y += 4;
     }
 
-    for (int i = 0; i < visible; ++i) {
-        const int index = scroll + i;
-        if (index >= static_cast<int>(lines.size())) break;
-        drawSmall(2, text_top + i * 10,
-                  lines[static_cast<size_t>(index)].c_str(), kText);
+    const int text_y = y;
+    y += static_cast<int>(lines.size()) * 10;
+    y += 6;
+
+    int map_head_y = 0;
+    int map_y = 0;
+    const int map_h = 100;
+    if (has_map) {
+        map_head_y = y;
+        y += 10;
+        map_y = y;
+        y += map_h;
+    }
+
+    const int content_top = 21;
+    const int content_bottom = 150;
+    const int view_h = content_bottom - content_top;
+    const int max_scroll = std::max(0, y - content_bottom);
+    scroll = std::max(0, std::min(scroll, max_scroll));
+    const int off = scroll;
+
+    const auto visible = [&](int yy, int h) {
+        return yy + h > content_top && yy < content_bottom;
+    };
+    const auto put = [&](int bx, int by, const char* text, uint16_t color) {
+        const int yy = by - off;
+        if (visible(yy, 8)) drawSmall(bx, yy, text, color);
+    };
+
+    if (!meaning.empty()) put(2, meaning_y, meaning.c_str(), kAccent);
+    put(2, meta_y, meta, kDim);
+    put(320 - smallWidth(meta2) - 2, meta_y, meta2, kDim);
+    put(2, meta3_y, meta3, kDim);
+    if (visible(rule1_y - off, 1)) {
+        fb_.fillRect(0, rule1_y - off, 320, 1, kGrid);
+    }
+
+    if (has_block) {
+        put(2, head_y, head, kAccent);
+        if (!detail.empty()) put(2, detail_y, detail.c_str(), kText);
+        if (!route_names.empty()) {
+            put(2, route_y, route_names.c_str(), kText);
+        }
+        if (visible(rule2_y - off, 1)) {
+            fb_.fillRect(0, rule2_y - off, 320, 1, kGrid);
+        }
+    }
+
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const int yy = text_y + static_cast<int>(i) * 10 - off;
+        if (yy >= content_top - 8 && yy < content_bottom) {
+            drawSmall(2, yy, lines[i].c_str(), kText);
+        }
+    }
+
+    if (has_map) {
+        const int hy = map_head_y - off;
+        const int my = map_y - off;
+        if (my < content_bottom && my + map_h > content_top) {
+            map->request(decoded.latitude, decoded.longitude, 60.0f, 9);
+
+            // Keep the title bar and the footer untouched by the map.
+            std::vector<uint16_t> top(static_cast<size_t>(content_top) * 320);
+            std::vector<uint16_t> bottom(
+                static_cast<size_t>(170 - content_bottom) * 320);
+            std::memcpy(top.data(), fb_.pixels(),
+                        top.size() * sizeof(uint16_t));
+            std::memcpy(bottom.data(),
+                        fb_.pixels() + static_cast<size_t>(content_bottom) * 320,
+                        bottom.size() * sizeof(uint16_t));
+
+            if (visible(hy, 9)) {
+                char header[48];
+                std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
+                              std::fabs(decoded.latitude),
+                              decoded.latitude >= 0.0 ? 'N' : 'S',
+                              std::fabs(decoded.longitude),
+                              decoded.longitude >= 0.0 ? 'E' : 'W');
+                drawSmall(2, hy, header, kAccent);
+            }
+            map->drawRectLines(fb_, 0, my, 320, map_h, 35.0f, kText);
+            if (!map->hasImage()) {
+                drawSmall(160 - smallWidth("MAP LOADING...") / 2,
+                          my + map_h / 2, "MAP LOADING...", kDim);
+            }
+            std::memcpy(fb_.pixels(), top.data(),
+                        top.size() * sizeof(uint16_t));
+            std::memcpy(
+                fb_.pixels() + static_cast<size_t>(content_bottom) * 320,
+                bottom.data(), bottom.size() * sizeof(uint16_t));
+        }
+    }
+
+    // Web-style scrollbar on the right edge.
+    if (max_scroll > 0) {
+        fb_.fillRect(318, content_top, 1, view_h, kGrid);
+        const int thumb =
+            std::max(8, view_h * view_h / (view_h + max_scroll));
+        const int pos = content_top + scroll * (view_h - thumb) / max_scroll;
+        fb_.fillRect(317, pos, 2, thumb, kDim);
     }
 
     drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  ESC  H", kDim);
-    if (has_map) {
+    if (has_map && scroll < max_scroll) {
         drawSmall(320 - smallWidth("v MAP") - 2, 160, "v MAP", kDim);
-    } else if (max_scroll > 0) {
-        char scroll_text[24];
-        std::snprintf(scroll_text, sizeof(scroll_text), "%d/%d", scroll + 1,
-                      max_scroll + 1);
-        drawSmall(320 - smallWidth(scroll_text) - 2, 160, scroll_text, kDim);
+    } else if (scroll > 0) {
+        char pct[8];
+        std::snprintf(pct, sizeof(pct), "%d%%",
+                      max_scroll ? scroll * 100 / max_scroll : 100);
+        drawSmall(320 - smallWidth(pct) - 2, 160, pct, kDim);
     }
 }
 
