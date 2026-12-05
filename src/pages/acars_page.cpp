@@ -17,6 +17,7 @@ AcarsPage::~AcarsPage() {
 }
 
 bool AcarsPage::init() {
+    map_bg_.loadConfig();
     std::cout << "AcarsPage: Initializing..." << std::endl;
     loadConfig();
     return true;
@@ -252,7 +253,7 @@ void AcarsPage::render() {
             }
             selected_index_ = index;
             ui_.renderDetail(messages[static_cast<size_t>(index)],
-                             detail_scroll_);
+                             detail_scroll_, &map_bg_);
             if (help_visible_) ui_.renderHelp();
             if (ui::retro()) {
                 ui::applyPaper(fb_, ui::Paper::Amber, 18,

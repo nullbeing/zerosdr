@@ -92,6 +92,21 @@ void wgs84_to_gcj02(double* lat, double* lon) {
     *lon += dlon;
 }
 
+uint16_t light_radar_pixel(const uint8_t* rgba) {
+    static const std::array<uint8_t, 256> gamma = [] {
+        std::array<uint8_t, 256> table{};
+        for (int i = 0; i < 256; ++i) {
+            table[i] = (uint8_t)std::lround(
+                255.0 * std::pow((double)i / 255.0, 0.78));
+        }
+        return table;
+    }();
+    const int r = gamma[rgba[0]];
+    const int g = gamma[rgba[1]];
+    const int b = gamma[rgba[2]];
+    return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+
 uint16_t blend_to_radar_bg(const uint8_t* rgba, float dim, bool dark) {
     // The Esri dark canvas is almost black; lift the midtones so coastlines,
     // rivers and city texture remain visible on the small panel.
@@ -492,6 +507,7 @@ bool MapBackground::loadCache(const Job& job, Image& out,
     image.pixels.resize((size_t)w * h);
     for (size_t i = 0; i < image.pixels.size(); ++i) {
         image.pixels[i] = blend_to_radar_bg(&data[i * 4], dim_, dark_);
+        image.light.push_back(light_radar_pixel(&data[i * 4]));
     }
     stbi_image_free(data);
     out = std::move(image);
@@ -698,8 +714,87 @@ bool MapBackground::buildJob(const Job& job, Image& out) {
     out.pixels.resize((size_t)patch_size_ * patch_size_);
     for (size_t i = 0; i < out.pixels.size(); ++i) {
         out.pixels[i] = blend_to_radar_bg(&patch[i * 4], dim_, dark_);
+        out.light.push_back(light_radar_pixel(&patch[i * 4]));
     }
     return true;
+}
+
+void MapBackground::drawRectLines(Framebuffer& fb, int x, int y, int w,
+                                  int h, float max_range_km,
+                                  uint16_t ink) const {
+    if (w <= 0 || h <= 0 || max_range_km <= 0.0f) return;
+
+    std::shared_ptr<const Image> image;
+    {
+        std::lock_guard<std::mutex> lock(image_mutex_);
+        image = image_;
+    }
+    if (image == nullptr || image->pixels.empty() || image->m_per_px <= 0.0) {
+        return;
+    }
+
+    const int x0 = std::max(0, x);
+    const int y0 = std::max(0, y);
+    const int x1 = std::min(fb.getWidth() - 1, x + w - 1);
+    const int y1 = std::min(fb.getHeight() - 1, y + h - 1);
+    if (x1 < x0 || y1 < y0) return;
+
+    const double half = std::min(w, h) / 2.0;
+    const double screen_m_per_px = (double)max_range_km * 1000.0 / half;
+    const double cover_km = (image->width / 2.0) * image->m_per_px / 1000.0;
+    const double needed_km =
+        std::sqrt((w / 2.0) * (w / 2.0) + (h / 2.0) * (h / 2.0)) *
+        screen_m_per_px / 1000.0;
+    if (cover_km + 0.001 < needed_km) return;
+
+    const int half_w = image->width / 2;
+    const int half_h = image->height / 2;
+    const double factor = screen_m_per_px / image->m_per_px;
+    const int cx = x + w / 2;
+    const int cy = y + h / 2;
+
+    const bool use_light = !image->light.empty();
+    const std::vector<uint16_t>& src = use_light ? image->light : image->pixels;
+    const auto lumaAt = [&](int mx, int my) -> int {
+        if (mx < 0 || mx >= image->width || my < 0 || my >= image->height) {
+            return 0;
+        }
+        const uint16_t c = src[(size_t)my * image->width + mx];
+        const int r = ((c >> 11) & 0x1F) << 3;
+        const int g = ((c >> 5) & 0x3F) << 2;
+        const int b = (c & 0x1F) << 3;
+        return (77 * r + 150 * g + 29 * b) >> 8;
+    };
+
+    for (int py = y0; py <= y1; ++py) {
+        const int dy = py - cy;
+        for (int px = x0; px <= x1; ++px) {
+            const int dx = px - cx;
+            const int mx = half_w + (int)std::lround(dx * factor);
+            const int my = half_h + (int)std::lround(dy * factor);
+            if (mx < 1 || mx >= image->width - 1 || my < 1 ||
+                my >= image->height - 1) {
+                continue;
+            }
+            const int l = lumaAt(mx, my);
+            const int gx = lumaAt(mx + 1, my) - lumaAt(mx - 1, my);
+            const int gy = lumaAt(mx, my + 1) - lumaAt(mx, my - 1);
+            const int edge = std::abs(gx) + std::abs(gy);
+            bool draw;
+            if (use_light) {
+                // Light tiles: keep only edges so the map reads as ink lines
+                // instead of filled land/sea blocks.
+                draw = (edge > 42);
+            } else {
+                draw = (l > 78) || (edge > 40 && l > 28);
+            }
+            if (draw) fb.drawPixel(px, py, ink);
+        }
+    }
+
+    // Position crosshair at the patch centre.
+    fb.fillRect(cx - 3, cy, 7, 1, ink);
+    fb.fillRect(cx, cy - 3, 1, 7, ink);
 }
 
 void MapBackground::draw(Framebuffer& fb, int cx, int cy, int radius,

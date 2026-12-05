@@ -2,6 +2,7 @@
 #define ACARS_PAGE_H
 
 #include "acars/acars_controller.h"
+#include "adsb/map_background.h"
 #include "core/ipage.h"
 #include "framebuffer.h"
 #include "input_handler.h"
@@ -48,6 +49,7 @@ private:
     InputHandler& input_;
     AcarsUIRenderer& ui_;
     acars::AcarsController controller_;
+    MapBackground map_bg_;
 
     View view_ = View::List;
     int selected_index_ = 0;

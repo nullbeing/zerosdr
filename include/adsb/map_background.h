@@ -77,11 +77,19 @@ public:
                   double offset_east_m = 0.0,
                   double offset_north_m = 0.0) const;
 
+    /**
+     * Draw the cached patch as monochrome line art (edges and bright roads)
+     * using one ink colour on the existing background, for the paper pages.
+     */
+    void drawRectLines(Framebuffer& fb, int x, int y, int w, int h,
+                       float max_range_km, uint16_t ink) const;
+
 private:
     struct Image {
         int width = 0;
         int height = 0;
         std::vector<uint16_t> pixels;  // RGB565, already dimmed
+        std::vector<uint16_t> light;   // RGB565, gamma only (line-art source)
         int zoom = 0;
         double lat = 0.0;
         double lon = 0.0;

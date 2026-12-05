@@ -1,4 +1,6 @@
 #include "ui/acars_ui_renderer.h"
+
+#include "adsb/map_background.h"
 #include "ui/ui_theme.h"
 
 #include "acars/acars_labels.h"
@@ -368,7 +370,7 @@ void AcarsUIRenderer::renderList(
 }
 
 void AcarsUIRenderer::renderDetail(const acars::Message& message,
-                                   int& scroll) {
+                                   int& scroll, MapBackground* map) {
     fb_.fillRect(0, 0, 320, 170, kBg);
 
     std::string title = message.flight;
@@ -490,7 +492,30 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     const auto lines = wrapText(message.text, 45);
     const int max_scroll =
         std::max(0, static_cast<int>(lines.size()) - visible);
-    scroll = std::max(0, std::min(scroll, max_scroll));
+    const bool has_map = map != nullptr && decoded.has_position;
+    const int map_page = max_scroll + 1;
+    scroll = std::max(0, std::min(scroll, has_map ? map_page : max_scroll));
+
+    if (has_map && scroll == map_page) {
+        fb_.fillRect(0, 47, 320, 113, kBg);
+        map->request(decoded.latitude, decoded.longitude, 60.0f);
+        char header[48];
+        std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
+                      std::fabs(decoded.latitude),
+                      decoded.latitude >= 0.0 ? 'N' : 'S',
+                      std::fabs(decoded.longitude),
+                      decoded.longitude >= 0.0 ? 'E' : 'W');
+        drawSmall(2, 50, header, kAccent);
+        fb_.drawRect(59, 59, 202, 92, kDim);
+        map->drawRectLines(fb_, 60, 60, 200, 90, 60.0f, kText);
+        if (!map->hasImage()) {
+            const char* wait = "MAP LOADING...";
+            drawSmall(320 / 2 - smallWidth(wait) / 2, 100, wait, kDim);
+        }
+        drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  ESC  H", kDim);
+        drawSmall(320 - smallWidth("MAP") - 2, 160, "MAP", kAccent);
+        return;
+    }
 
     for (int i = 0; i < visible; ++i) {
         const int index = scroll + i;
@@ -500,7 +525,9 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     }
 
     drawSmall(2, 160, "UP/DN SCROLL  L/R MSG  ESC  H", kDim);
-    if (max_scroll > 0) {
+    if (has_map) {
+        drawSmall(320 - smallWidth("v MAP") - 2, 160, "v MAP", kDim);
+    } else if (max_scroll > 0) {
         char scroll_text[24];
         std::snprintf(scroll_text, sizeof(scroll_text), "%d/%d", scroll + 1,
                       max_scroll + 1);
