@@ -143,20 +143,20 @@ void FaxUIRenderer::ensureFonts() const {
 
 void FaxUIRenderer::updatePalette() {
     if (ui::retro()) {
-        // Thermal paper: warm sheet, dark ink, burnt orange tuning, teal data.
-        pal_.bg = 0xF77B;         // #F4EDDF
-        pal_.panel = 0xEEF9;      // #E8DFC9
-        pal_.grid = 0xDE77;       // #D9CFBD
-        pal_.dim = 0x7B8C;        // #7A7264
-        pal_.text = 0x2103;       // #25211B
-        pal_.accent = 0xB281;     // #B45309
-        pal_.green = 0x1407;      // #15803D
-        pal_.cyan = 0x0B6D;       // #0F6E6E
-        pal_.red = 0xB123;        // #B3261E
-        pal_.header_bg = 0x2103;  // ink bar
-        pal_.header_fg = 0xF77B;  // paper text
-        pal_.spec_bg = 0xF77B;
-        pal_.trace = 0x0B6D;
+        // Amber paper, like the Scanner/Settings pages: dark ink on amber.
+        pal_.bg = 0xFD80;         // #FFB000
+        pal_.panel = 0xE4C0;      // darker amber band
+        pal_.grid = 0xC420;       // #C08400
+        pal_.dim = 0x7A80;        // #7A5200
+        pal_.text = 0x28C0;       // #2A1A00 ink
+        pal_.accent = 0xA200;     // deep burnt orange
+        pal_.green = 0x0B60;      // dark green
+        pal_.cyan = 0x0B60;
+        pal_.red = 0xA000;
+        pal_.header_bg = 0x28C0;  // ink bar
+        pal_.header_fg = 0xFD80;  // amber text
+        pal_.spec_bg = 0xFD80;
+        pal_.trace = 0x28C0;
     } else {
         pal_.bg = 0x0841;
         pal_.panel = 0x10A2;
@@ -204,19 +204,25 @@ void FaxUIRenderer::drawTuning(const FaxView& view) {
     char text[24];
     std::snprintf(text, sizeof(text), "%.4f", view.frequency_hz / 1e6);
 
+    const uint16_t freq_color = ui::retro() ? pal_.text : pal_.accent;
     int mhz_x = 4;
     if (big_font_.valid()) {
-        big_font_.draw(fb_, 4, 46, text, pal_.accent);
+        big_font_.draw(fb_, 4, 46, text, freq_color);
         mhz_x = 4 + big_font_.textWidth(text) + 6;
     } else {
-        drawText(6, 24, text, pal_.accent);
+        drawText(6, 24, text, freq_color);
         mhz_x = 6 + static_cast<int>(std::strlen(text)) * 9 + 4;
     }
     if (label_font_.valid()) {
         label_font_.draw(fb_, mhz_x, 46, "MHz", pal_.dim);
         const int usb_x = mhz_x + label_font_.textWidth("MHz ") + 6;
-        fb_.drawRect(usb_x, 40, 32, 10, pal_.grid);
-        label_font_.draw(fb_, usb_x + 5, 48, "USB", pal_.cyan);
+        if (ui::retro()) {
+            fb_.fillRect(usb_x, 40, 32, 10, pal_.text);
+            label_font_.draw(fb_, usb_x + 5, 48, "USB", pal_.bg);
+        } else {
+            fb_.drawRect(usb_x, 40, 32, 10, pal_.grid);
+            label_font_.draw(fb_, usb_x + 5, 48, "USB", pal_.cyan);
+        }
     } else {
         drawSmall(mhz_x, 31, "MHz", pal_.dim);
     }

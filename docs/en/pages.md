@@ -755,8 +755,10 @@ Everything is stored in `~/.config/zerosdr/config.json`.
   B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
   falling back to the bitmap fonts when the packages are missing.
   Instrument pages (SDR, Spectrum,
-  RFI, ADSB radar/PFD, AIS plot/dossier, SAT sky/track, FAX and image views)
-  keep their phosphor look in both themes. The Scanner `I` key still toggles
+  RFI, ADSB radar/PFD, AIS plot/dossier, SAT sky/track and image views) keep
+  their phosphor look in both themes. The FAX page follows the switch: RETRO
+  gives it amber paper with a thermal-grey waterfall and a paper/ink duotone
+  chart; MODERN keeps the dark instrument palette. The Scanner `I` key still toggles
   paper in place.
 - The map background is always on; only its source can change.
 - `ESC` returns to the SDR page.
