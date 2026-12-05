@@ -73,10 +73,10 @@ int FaxUIRenderer::smallWidth(const char* text) const {
 void FaxUIRenderer::drawMeter(int x, int y, int w, const char* label,
                               float value, uint16_t color) {
     const int label_w = static_cast<int>(std::strlen(label)) * 7;
-    drawSmall(x, y, label, kDim);
+    drawSmall(x, y, label, pal_.dim);
     const int bx = x + label_w + 4;
     const int bw = w - label_w - 4;
-    fb_.fillRect(bx, y + 1, bw, 5, kGrid);
+    fb_.fillRect(bx, y + 1, bw, 5, pal_.grid);
     const int fill = static_cast<int>(std::clamp(value, 0.0f, 1.0f) * bw);
     if (fill > 0) fb_.fillRect(bx, y + 1, fill, 5, color);
 }
@@ -111,6 +111,26 @@ uint16_t heat565(int v) {
     return rgb565(r, g, b);
 }
 
+uint16_t duotone565(int v, uint16_t paper, uint16_t ink) {
+    const int t = 255 - std::clamp(v, 0, 255);
+    const int pr = ((paper >> 11) & 0x1F) << 3;
+    const int pg = ((paper >> 5) & 0x3F) << 2;
+    const int pb = (paper & 0x1F) << 3;
+    const int ir = ((ink >> 11) & 0x1F) << 3;
+    const int ig = ((ink >> 5) & 0x3F) << 2;
+    const int ib = (ink & 0x1F) << 3;
+    const int r = (pr * (255 - t) + ir * t) / 255;
+    const int g = (pg * (255 - t) + ig * t) / 255;
+    const int b = (pb * (255 - t) + ib * t) / 255;
+    return rgb565(r, g, b);
+}
+
+uint16_t thermal565(int v, uint16_t paper, uint16_t ink) {
+    const int t = static_cast<int>(255.0 * std::pow(
+        std::clamp(v, 0, 255) / 255.0, 1.5));
+    return duotone565(255 - t, paper, ink);
+}
+
 }  // namespace
 
 void FaxUIRenderer::ensureFonts() const {
@@ -121,23 +141,57 @@ void FaxUIRenderer::ensureFonts() const {
     ui::loadRetroText(label_font_, 10);
 }
 
-void FaxUIRenderer::drawHeader(const FaxView& view) {
-    fb_.fillRect(0, 0, 320, 18, kPanel);
-    if (header_font_.valid()) {
-        header_font_.draw(fb_, 6, 14, "WEATHER FAX", kCyan);
+void FaxUIRenderer::updatePalette() {
+    if (ui::retro()) {
+        // Thermal paper: warm sheet, dark ink, burnt orange tuning, teal data.
+        pal_.bg = 0xF77B;         // #F4EDDF
+        pal_.panel = 0xEEF9;      // #E8DFC9
+        pal_.grid = 0xDE77;       // #D9CFBD
+        pal_.dim = 0x7B8C;        // #7A7264
+        pal_.text = 0x2103;       // #25211B
+        pal_.accent = 0xB281;     // #B45309
+        pal_.green = 0x1407;      // #15803D
+        pal_.cyan = 0x0B6D;       // #0F6E6E
+        pal_.red = 0xB123;        // #B3261E
+        pal_.header_bg = 0x2103;  // ink bar
+        pal_.header_fg = 0xF77B;  // paper text
+        pal_.spec_bg = 0xF77B;
+        pal_.trace = 0x0B6D;
     } else {
-        drawText(6, 1, "WEATHER FAX", kCyan);
+        pal_.bg = 0x0841;
+        pal_.panel = 0x10A2;
+        pal_.grid = 0x2124;
+        pal_.dim = 0x8410;
+        pal_.text = 0xCE79;
+        pal_.accent = 0xFD20;
+        pal_.green = 0x07E0;
+        pal_.cyan = 0x07FF;
+        pal_.red = 0xF800;
+        pal_.header_bg = 0x10A2;
+        pal_.header_fg = 0x07FF;
+        pal_.spec_bg = 0x0882;
+        pal_.trace = 0x07E0;
+    }
+}
+
+void FaxUIRenderer::drawHeader(const FaxView& view) {
+    fb_.fillRect(0, 0, 320, 18, pal_.header_bg);
+    if (header_font_.valid()) {
+        header_font_.draw(fb_, 6, 14, "WEATHER FAX", pal_.header_fg);
+    } else {
+        drawText(6, 1, "WEATHER FAX", pal_.header_fg);
     }
 
     const char* state = view.receiving ? view.decoder.stateName() : "STOPPED";
-    uint16_t color = kDim;
+    uint16_t color = pal_.dim;
     if (!view.receiving) {
-        color = kAccent;
+        color = pal_.accent;
     } else if (view.decoder.state() == wefax::State::Image) {
-        color = kGreen;
+        color = pal_.green;
     } else if (view.decoder.state() == wefax::State::Done) {
-        color = kAccent;
+        color = pal_.accent;
     }
+    if (ui::retro()) color = pal_.header_fg;
     if (label_font_.valid()) {
         const int w = label_font_.textWidth(state);
         label_font_.draw(fb_, 314 - w, 14, state, color);
@@ -152,36 +206,37 @@ void FaxUIRenderer::drawTuning(const FaxView& view) {
 
     int mhz_x = 4;
     if (big_font_.valid()) {
-        big_font_.draw(fb_, 4, 46, text, kAccent);
+        big_font_.draw(fb_, 4, 46, text, pal_.accent);
         mhz_x = 4 + big_font_.textWidth(text) + 6;
     } else {
-        drawText(6, 24, text, kAccent);
+        drawText(6, 24, text, pal_.accent);
         mhz_x = 6 + static_cast<int>(std::strlen(text)) * 9 + 4;
     }
     if (label_font_.valid()) {
-        label_font_.draw(fb_, mhz_x, 46, "MHz", kDim);
+        label_font_.draw(fb_, mhz_x, 46, "MHz", pal_.dim);
         const int usb_x = mhz_x + label_font_.textWidth("MHz ") + 6;
-        fb_.drawRect(usb_x, 40, 32, 10, kGrid);
-        label_font_.draw(fb_, usb_x + 5, 48, "USB", kCyan);
+        fb_.drawRect(usb_x, 40, 32, 10, pal_.grid);
+        label_font_.draw(fb_, usb_x + 5, 48, "USB", pal_.cyan);
     } else {
-        drawSmall(mhz_x, 31, "MHz", kDim);
+        drawSmall(mhz_x, 31, "MHz", pal_.dim);
     }
 
     const std::string station = view.station.empty() ? "NO STATION" : view.station;
     if (label_font_.valid()) {
         const int sw = label_font_.textWidth(station.c_str());
-        label_font_.draw(fb_, 314 - sw, 30, station.c_str(), kText);
+        label_font_.draw(fb_, 314 - sw, 30, station.c_str(), pal_.text);
         if (!view.message.empty()) {
             const bool alert = view.message.rfind("FAX ON AIR", 0) == 0;
             const int mw = label_font_.textWidth(view.message.c_str());
             label_font_.draw(fb_, 314 - mw, 44, view.message.c_str(),
-                             alert ? kGreen : kDim);
+                             alert ? pal_.green : pal_.dim);
         }
     }
 }
 
 void FaxUIRenderer::render(const FaxView& view) {
-    fb_.fillRect(0, 0, 320, 170, kBg);
+    updatePalette();
+    fb_.fillRect(0, 0, 320, 170, pal_.bg);
     ensureFonts();
 
     const bool chart = view.decoder.height() > 0;
@@ -194,10 +249,10 @@ void FaxUIRenderer::render(const FaxView& view) {
         }
         drawChart(top, kContentBottom - top, view);
         if (!view.message.empty()) {
-            fb_.fillRect(0, kContentBottom - 12, 320, 12, kPanel);
+            fb_.fillRect(0, kContentBottom - 12, 320, 12, pal_.panel);
             char clipped[54];
             std::snprintf(clipped, sizeof(clipped), "%s", view.message.c_str());
-            drawSmall(2, kContentBottom - 9, clipped, kGreen);
+            drawSmall(2, kContentBottom - 9, clipped, pal_.green);
         }
     } else {
         drawHeader(view);
@@ -214,9 +269,9 @@ void FaxUIRenderer::render(const FaxView& view) {
 }
 
 void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
-    fb_.fillRect(0, y, 320, h, 0x0882);
+    fb_.fillRect(0, y, 320, h, pal_.spec_bg);
     for (int i = 1; i < 3; ++i) {
-        fb_.fillRect(0, y + (h * i) / 3, 320, 1, kGrid);
+        fb_.fillRect(0, y + (h * i) / 3, 320, 1, pal_.grid);
     }
 
     const float lo = view.spec_min_db;
@@ -243,46 +298,46 @@ void FaxUIRenderer::drawSpectrum(int y, int h, const FaxView& view) {
             const int py = plot_bot -
                 static_cast<int>(t * (plot_bot - plot_top));
             if (prev_y < 0) {
-                fb_.drawPixel(x, py, kGreen);
+                fb_.drawPixel(x, py, pal_.trace);
             } else {
                 const int a = std::min(prev_y, py);
                 const int b = std::max(prev_y, py);
-                for (int yy = a; yy <= b; ++yy) fb_.drawPixel(x, yy, kGreen);
+                for (int yy = a; yy <= b; ++yy) fb_.drawPixel(x, yy, pal_.trace);
             }
             prev_y = py;
         }
     }
 
     // Centre (tuned LO) and the +1.9 kHz fax carrier marker.
-    fb_.fillRect(159, y + 1, 1, h - 2, kDim);
+    fb_.fillRect(159, y + 1, 1, h - 2, pal_.dim);
     const int fax_x = 160 + static_cast<int>(1900.0 /
                       (view.span_hz > 0.0 ? view.span_hz : 16000.0) * 320.0);
     if (fax_x > 2 && fax_x < 318) {
-        fb_.fillRect(fax_x, y + 1, 1, h - 2, kAccent);
-        drawSmall(std::min(fax_x + 2, 276), y + 2, "1.9k", kAccent);
+        fb_.fillRect(fax_x, y + 1, 1, h - 2, pal_.accent);
+        drawSmall(std::min(fax_x + 2, 276), y + 2, "1.9k", pal_.accent);
     }
 
     char buf[20];
     // Which band the panadapter is looking at, right above the centre marker.
     std::snprintf(buf, sizeof(buf), "%.4fM", view.frequency_hz / 1e6);
-    drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, kText);
+    drawSmall(160 - smallWidth(buf) / 2, y + 1, buf, pal_.text);
     if (view.snr_db > 0.5f) {
-        const uint16_t c = view.snr_db >= 15.0f ? kGreen
-                          : view.snr_db >= 6.0f ? kAccent : kDim;
-        drawSmall(240, y + 1, "SNR", kDim);
+        const uint16_t c = view.snr_db >= 15.0f ? pal_.green
+                          : view.snr_db >= 6.0f ? pal_.accent : pal_.dim;
+        drawSmall(240, y + 1, "SNR", pal_.dim);
         std::snprintf(buf, sizeof(buf), "%3.0f", view.snr_db);
         drawSmall(268, y + 1, buf, c);
     }
     std::snprintf(buf, sizeof(buf), "-%.0fk", (view.span_hz / 2) / 1000.0);
-    drawSmall(2, y + h - 9, buf, kDim);
+    drawSmall(2, y + h - 9, buf, pal_.dim);
     std::snprintf(buf, sizeof(buf), "+%.0fk", (view.span_hz / 2) / 1000.0);
-    drawSmall(320 - smallWidth(buf) - 2, y + h - 9, buf, kDim);
+    drawSmall(320 - smallWidth(buf) - 2, y + h - 9, buf, pal_.dim);
     std::snprintf(buf, sizeof(buf), "%.0f", static_cast<double>(hi));
-    drawSmall(2, y + 1, buf, kDim);
+    drawSmall(2, y + 1, buf, pal_.dim);
 }
 
 void FaxUIRenderer::drawWaterfall(int y, int h, const FaxView& view) {
-    fb_.fillRect(0, y, 320, h, kBg);
+    fb_.fillRect(0, y, 320, h, pal_.bg);
     if (view.waterfall == nullptr || view.wf_width <= 0 || view.wf_height <= 0) {
         return;
     }
@@ -291,7 +346,12 @@ void FaxUIRenderer::drawWaterfall(int y, int h, const FaxView& view) {
         const uint8_t* line = view.waterfall + static_cast<size_t>(src) * view.wf_width;
         for (int x = 0; x < 320; ++x) {
             const int sx = x * view.wf_width / 320;
-            fb_.drawPixel(x, y + row, heat565(line[sx]));
+            if (ui::retro()) {
+                fb_.drawPixel(x, y + row,
+                              thermal565(line[sx], pal_.bg, pal_.text));
+            } else {
+                fb_.drawPixel(x, y + row, heat565(line[sx]));
+            }
         }
     }
 }
@@ -340,7 +400,12 @@ void FaxUIRenderer::drawChart(int y, int h, const FaxView& view) {
                 : ((tx + view.phase) % src_w + src_w) % src_w;
             const uint8_t v =
                 px[static_cast<size_t>(view.rotate ? tx : ty) * src_w + col];
-            fb_.drawPixel(ox + dx, sy, gray565(v));
+            if (ui::retro()) {
+                fb_.drawPixel(ox + dx, sy,
+                              duotone565(v, pal_.bg, pal_.text));
+            } else {
+                fb_.drawPixel(ox + dx, sy, gray565(v));
+            }
         }
     }
 }
@@ -352,84 +417,84 @@ void FaxUIRenderer::drawWait(int y, int h, const FaxView& view) {
     const auto meter = [&](int my, const char* label, float value,
                            uint16_t color, const char* value_text) {
         if (label_font_.valid()) {
-            label_font_.draw(fb_, 6, my + 8, label, kDim);
+            label_font_.draw(fb_, 6, my + 8, label, pal_.dim);
         } else {
-            drawSmall(6, my + 1, label, kDim);
+            drawSmall(6, my + 1, label, pal_.dim);
         }
         const int bx = 64;
         const int bw = 120;
-        fb_.fillRect(bx, my + 1, bw, 6, kGrid);
+        fb_.fillRect(bx, my + 1, bw, 6, pal_.grid);
         const int fill =
             static_cast<int>(std::clamp(value, 0.0f, 1.0f) * bw);
         if (fill > 0) fb_.fillRect(bx, my + 1, fill, 6, color);
-        fb_.fillRect(bx + bw / 2, my, 1, 8, kDim);
+        fb_.fillRect(bx + bw / 2, my, 1, 8, pal_.dim);
         if (label_font_.valid()) {
             const int vw = label_font_.textWidth(value_text);
-            label_font_.draw(fb_, bx + bw + 8, my + 8, value_text, kText);
+            label_font_.draw(fb_, bx + bw + 8, my + 8, value_text, pal_.text);
             (void)vw;
         } else {
-            drawSmall(bx + bw + 8, my + 1, value_text, kText);
+            drawSmall(bx + bw + 8, my + 1, value_text, pal_.text);
         }
     };
 
     char value[16];
     std::snprintf(value, sizeof(value), "%3.0f%%",
                   view.decoder.startTone() * 100.0f);
-    meter(y, "300 Hz", view.decoder.startTone(), kGreen, value);
+    meter(y, "300 Hz", view.decoder.startTone(), pal_.green, value);
     std::snprintf(value, sizeof(value), "%3.0f%%",
                   view.decoder.subcarrier() * 100.0f);
-    meter(y + 11, "1900 Hz", view.decoder.subcarrier(), kAccent, value);
+    meter(y + 11, "1900 Hz", view.decoder.subcarrier(), pal_.accent, value);
     std::snprintf(value, sizeof(value), "%3.0f%%",
                   view.decoder.stopTone() * 100.0f);
-    meter(y + 22, "450 Hz", view.decoder.stopTone(), kDim, value);
+    meter(y + 22, "450 Hz", view.decoder.stopTone(), pal_.dim, value);
 
     // Quality column on the right.
-    const uint16_t snr_color = view.snr_db >= 15.0f ? kGreen
-                               : view.snr_db >= 6.0f ? kAccent
-                                                     : kDim;
+    const uint16_t snr_color = view.snr_db >= 15.0f ? pal_.green
+                               : view.snr_db >= 6.0f ? pal_.accent
+                                                     : pal_.dim;
     const int rx = 250;
     if (label_font_.valid()) {
-        label_font_.draw(fb_, rx, y + 8, "SNR", kDim);
+        label_font_.draw(fb_, rx, y + 8, "SNR", pal_.dim);
         std::snprintf(value, sizeof(value), "%+3.0f", view.snr_db);
         label_font_.draw(fb_, rx + 28, y + 8, value, snr_color);
-        label_font_.draw(fb_, rx + 54, y + 8, "dB", kDim);
+        label_font_.draw(fb_, rx + 54, y + 8, "dB", pal_.dim);
 
-        label_font_.draw(fb_, rx, y + 19, "OFF", kDim);
+        label_font_.draw(fb_, rx, y + 19, "OFF", pal_.dim);
         if (view.snr_db >= 6.0f) {
             std::snprintf(value, sizeof(value), "%+5.0f", view.carrier_off_hz);
         } else {
             std::snprintf(value, sizeof(value), "%5s", "--");
         }
-        label_font_.draw(fb_, rx + 28, y + 19, value, kText);
+        label_font_.draw(fb_, rx + 28, y + 19, value, pal_.text);
 
-        label_font_.draw(fb_, rx, y + 30, "VID", kDim);
+        label_font_.draw(fb_, rx, y + 30, "VID", pal_.dim);
         std::snprintf(value, sizeof(value), "%3d%%",
                       static_cast<int>(view.decoder.video() * 100.0f));
-        label_font_.draw(fb_, rx + 28, y + 30, value, kText);
+        label_font_.draw(fb_, rx + 28, y + 30, value, pal_.text);
     } else {
         char buf[24];
         std::snprintf(buf, sizeof(buf), "SNR%+3.0f", view.snr_db);
         drawSmall(rx, y + 1, buf, snr_color);
         std::snprintf(buf, sizeof(buf), "OFF%+5.0f", view.carrier_off_hz);
-        drawSmall(rx, y + 12, buf, kText);
+        drawSmall(rx, y + 12, buf, pal_.text);
         std::snprintf(buf, sizeof(buf), "VID %3.0f%%",
                       view.decoder.video() * 100.0f);
-        drawSmall(rx, y + 23, buf, kText);
+        drawSmall(rx, y + 23, buf, pal_.text);
     }
 }
 
 void FaxUIRenderer::drawStatus(const FaxView& view) {
-    fb_.fillRect(0, kStatusY, 320, 16, kPanel);
-    fb_.fillRect(0, kStatusY, 320, 1, kGrid);
+    fb_.fillRect(0, kStatusY, 320, 16, pal_.panel);
+    fb_.fillRect(0, kStatusY, 320, 1, pal_.grid);
 
     const char* state = view.receiving ? view.decoder.stateName() : "STOPPED";
-    uint16_t color = kDim;
+    uint16_t color = pal_.dim;
     if (!view.receiving) {
-        color = kAccent;
+        color = pal_.accent;
     } else if (view.decoder.state() == wefax::State::Image) {
-        color = kGreen;
+        color = pal_.green;
     } else if (view.decoder.state() == wefax::State::Done) {
-        color = kAccent;
+        color = pal_.accent;
     }
 
     char freq[24];
@@ -443,20 +508,20 @@ void FaxUIRenderer::drawStatus(const FaxView& view) {
         int x = 6;
         label_font_.draw(fb_, x, kStatusY + 12, state, color);
         x += label_font_.textWidth(state) + 10;
-        label_font_.draw(fb_, x, kStatusY + 12, freq, kText);
+        label_font_.draw(fb_, x, kStatusY + 12, freq, pal_.text);
         const int rw = label_font_.textWidth(right);
-        label_font_.draw(fb_, 314 - rw, kStatusY + 12, right, kDim);
+        label_font_.draw(fb_, 314 - rw, kStatusY + 12, right, pal_.dim);
     } else {
         drawSmall(6, kStatusY + 4, state, color);
-        drawSmall(6 + smallWidth(state) + 10, kStatusY + 4, freq, kText);
-        drawSmall(314 - smallWidth(right), kStatusY + 4, right, kDim);
+        drawSmall(6 + smallWidth(state) + 10, kStatusY + 4, freq, pal_.text);
+        drawSmall(314 - smallWidth(right), kStatusY + 4, right, pal_.dim);
     }
 }
 
 void FaxUIRenderer::drawPresetList(const FaxView& view) {
-    fb_.fillRect(6, 10, 308, 148, kPanel);
-    fb_.drawRect(6, 10, 308, 148, kText);
-    drawText(14, 14, "PRESETS", kAccent);
+    fb_.fillRect(6, 10, 308, 148, pal_.panel);
+    fb_.drawRect(6, 10, 308, 148, pal_.text);
+    drawText(14, 14, "PRESETS", pal_.accent);
 
     const std::vector<FaxPreset>* list = view.presets;
     if (list != nullptr && !list->empty()) {
@@ -469,23 +534,23 @@ void FaxUIRenderer::drawPresetList(const FaxView& view) {
             const int idx = start + i;
             const int ry = 36 + i * 10;
             const bool sel = idx == view.list_cursor;
-            if (sel) fb_.fillRect(10, ry - 1, 300, 10, kGrid);
+            if (sel) fb_.fillRect(10, ry - 1, 300, 10, pal_.grid);
             char row[48];
             std::snprintf(row, sizeof(row), "%s%-8s %11.4f MHz%s",
                           sel ? ">" : " ", list->at(idx).name.c_str(),
                           list->at(idx).hz / 1e6,
                           list->at(idx).custom ? " *" : "");
-            drawSmall(12, ry, row, sel ? kAccent : kText);
+            drawSmall(12, ry, row, sel ? pal_.accent : pal_.text);
         }
     }
-    drawSmall(12, 146, "ENTER TUNE   U ADD   D DEL   ESC", kDim);
+    drawSmall(12, 146, "ENTER TUNE   U ADD   D DEL   ESC", pal_.dim);
 }
 
 void FaxUIRenderer::renderHelp() {
-    fb_.fillRect(4, 12, 312, 146, kPanel);
-    fb_.drawRect(4, 12, 312, 146, kText);
-    drawText(12, 16, "FAX KEYS", kAccent);
-    drawSmall(252, 22, "H = CLOSE", kDim);
+    fb_.fillRect(4, 12, 312, 146, pal_.panel);
+    fb_.drawRect(4, 12, 312, 146, pal_.text);
+    drawText(12, 16, "FAX KEYS", pal_.accent);
+    drawSmall(252, 22, "H = CLOSE", pal_.dim);
 
     // Two clean columns: key at x=12, description at x=60. Nine pixel
     // leading keeps the 6x8 glyphs from touching.
@@ -511,20 +576,20 @@ void FaxUIRenderer::renderHelp() {
     };
     int y = 38;
     for (const Row& r : rows) {
-        if (r.key[0] != '\0') drawSmall(12, y, r.key, kAccent);
-        drawSmall(r.dim ? 12 : 68, y, r.text, r.dim ? kDim : kText);
+        if (r.key[0] != '\0') drawSmall(12, y, r.key, pal_.accent);
+        drawSmall(r.dim ? 12 : 68, y, r.text, r.dim ? pal_.dim : pal_.text);
         y += 9;
     }
 }
 
 void FaxUIRenderer::renderDialog(const char* title, const char* message,
                                  const char* hint) {
-    fb_.fillRect(20, 60, 280, 52, kPanel);
-    fb_.drawRect(20, 60, 280, 52, kText);
+    fb_.fillRect(20, 60, 280, 52, pal_.panel);
+    fb_.drawRect(20, 60, 280, 52, pal_.text);
     const int title_w = static_cast<int>(std::strlen(title)) * 9;
-    drawText((320 - title_w) / 2, 66, title, kAccent);
+    drawText((320 - title_w) / 2, 66, title, pal_.accent);
     const int message_w = static_cast<int>(std::strlen(message)) * 7;
-    drawSmall((320 - message_w) / 2, 88, message, kText);
+    drawSmall((320 - message_w) / 2, 88, message, pal_.text);
     const int hint_w = static_cast<int>(std::strlen(hint)) * 7;
-    drawSmall((320 - hint_w) / 2, 100, hint, kDim);
+    drawSmall((320 - hint_w) / 2, 100, hint, pal_.dim);
 }

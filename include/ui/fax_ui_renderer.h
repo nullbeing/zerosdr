@@ -83,15 +83,23 @@ private:
 
     Framebuffer& fb_;
 
-    static constexpr uint16_t kBg = 0x0841;
-    static constexpr uint16_t kPanel = 0x10A2;
-    static constexpr uint16_t kGrid = 0x2124;
-    static constexpr uint16_t kDim = 0x8410;
-    static constexpr uint16_t kText = 0xCE79;
-    static constexpr uint16_t kAccent = 0xFD20;
-    static constexpr uint16_t kGreen = 0x07E0;
-    static constexpr uint16_t kCyan = 0x07FF;
-    static constexpr uint16_t kRed = 0xF800;
+    struct Palette {
+        uint16_t bg;
+        uint16_t panel;
+        uint16_t grid;
+        uint16_t dim;
+        uint16_t text;
+        uint16_t accent;
+        uint16_t green;
+        uint16_t cyan;
+        uint16_t red;
+        uint16_t header_bg;
+        uint16_t header_fg;
+        uint16_t spec_bg;
+        uint16_t trace;
+    };
+    void updatePalette();
+    Palette pal_{};
 
     mutable TtfText header_font_;
     mutable TtfText big_font_;
