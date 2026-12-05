@@ -3,6 +3,7 @@
 
 #include "ipage.h"
 #include "framebuffer.h"
+#include "ui/ttf_text.h"
 #include "input_handler.h"
 #include <vector>
 #include <memory>
@@ -100,6 +101,9 @@ private:
         bool radar_shortcut;
         int row;
     };
+    mutable TtfText menu_title_font_;
+    mutable TtfText menu_label_font_;
+    mutable bool menu_fonts_loaded_ = false;
     bool page_menu_open_ = false;
     std::vector<PageMenuEntry> page_menu_entries_;
     size_t page_menu_selection_ = 0;
@@ -156,6 +160,8 @@ private:
     void closePageMenu(bool restore);
     void handlePageMenuInput(AppKeyCode key);
     void drawPageMenu();
+    void drawRetroPageMenu();
+    void ensureMenuFonts() const;
     void updateMenuScroll(float delta_time);
     void ensureMenuRowVisible();
     void drawPageIcon(int page_index, int x, int y, uint16_t color);

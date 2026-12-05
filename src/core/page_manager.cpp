@@ -1,4 +1,6 @@
 #include "core/page_manager.h"
+
+#include "ui/ui_theme.h"
 #include "screenshot.h"
 #include "system_volume.h"
 #include "font.h"
@@ -877,7 +879,129 @@ void PageManager::drawRadarIcon(int cx, int cy, uint16_t color) {
     fb_.drawPixel(cx, cy, color);
 }
 
+void PageManager::ensureMenuFonts() const {
+    if (menu_fonts_loaded_) return;
+    menu_fonts_loaded_ = true;
+    ui::loadRetroText(menu_title_font_, 12);
+    ui::loadRetroText(menu_label_font_, 10);
+}
+
+void PageManager::drawRetroPageMenu() {
+    const int w = fb_.getWidth();
+    const int h = fb_.getHeight();
+    if (w <= 0 || h <= 0 || pages_.empty()) return;
+    ensureMenuFonts();
+
+    constexpr uint16_t kPaper = 0xFD80;
+    constexpr uint16_t kInk = 0x28C0;
+    constexpr uint16_t kDim = 0x7A80;
+    constexpr uint16_t kGrid = 0xC420;
+
+    fb_.fillRect(0, 0, w, h, kPaper);
+
+    constexpr int kTileH = 46;
+    constexpr int kGap = 5;
+    constexpr int kVisibleRows = 2;
+    const int tile_w = 56;
+    const int panel_w = 5 * tile_w + 4 * kGap + 18;
+    const int panel_h = kVisibleRows * kTileH + (kVisibleRows - 1) * kGap + 12;
+    const int px = (w - panel_w) / 2;
+    const int py = (h - panel_h) / 2 - 4;
+
+    std::vector<int> column(page_menu_entries_.size(), 0);
+    {
+        int seen[8] = {0};
+        for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
+            const int row = std::min(7, std::max(0, page_menu_entries_[i].row));
+            column[i] = seen[row]++;
+        }
+    }
+    int row_x0[8] = {0};
+    int row_count[8] = {0};
+    for (const auto& entry : page_menu_entries_) {
+        const int row = std::min(7, std::max(0, entry.row));
+        ++row_count[row];
+    }
+    for (int r = 0; r < 8; ++r) {
+        if (row_count[r] == 0) continue;
+        const int row_w = row_count[r] * tile_w + (row_count[r] - 1) * kGap;
+        row_x0[r] = (w - row_w) / 2;
+    }
+
+    const int row_pitch = kTileH + kGap;
+    const int viewport_top = py + 6;
+    for (size_t i = 0; i < page_menu_entries_.size(); ++i) {
+        const PageMenuEntry& entry = page_menu_entries_[i];
+        const int row = entry.row;
+        if (row < menu_scroll_ - 1 || row > menu_scroll_ + kVisibleRows) continue;
+        const int x = row_x0[std::min(7, row)] + column[i] * (tile_w + kGap);
+        const float offset =
+            (static_cast<float>(row) - menu_scroll_anim_) * row_pitch;
+        const int y = viewport_top + static_cast<int>(std::lround(offset));
+        if (y + kTileH <= 18 || y >= 152) continue;
+
+        const bool selected = (page_menu_selection_ == i);
+        const bool current = !entry.radar_shortcut &&
+                             entry.page_index == (int)current_page_index_;
+
+        fb_.fillRect(x, y, tile_w, kTileH, selected ? kInk : kPaper);
+        fb_.drawRect(x, y, tile_w, kTileH, selected ? kInk : kGrid);
+
+        char number[8];
+        std::snprintf(number, sizeof(number), "%02zu", i + 1);
+        if (menu_label_font_.valid()) {
+            menu_label_font_.draw(fb_, x + 4, y + 13, number,
+                                  selected ? kPaper : kDim);
+        } else {
+            drawText6x8(x + 4, y + 5, number, selected ? kPaper : kDim);
+        }
+
+        const char* label = entry.radar_shortcut
+                                ? "RADAR"
+                                : pages_[(size_t)entry.page_index]->getName();
+        const int lw = menu_label_font_.valid()
+                           ? menu_label_font_.textWidth(label)
+                           : static_cast<int>(std::strlen(label)) * 6;
+        const uint16_t lc = selected ? kPaper : kInk;
+        if (menu_label_font_.valid()) {
+            menu_label_font_.draw(fb_, x + (tile_w - lw) / 2, y + 34, label, lc);
+        } else {
+            drawText6x8(x + (tile_w - lw) / 2, y + 27, label, lc);
+        }
+
+        if (current) {
+            fb_.fillRect(x + tile_w / 2 - 1, y + kTileH - 5, 2, 2,
+                         selected ? kPaper : kInk);
+        }
+    }
+
+    // Header and footer are painted last so scrolling tiles clip against them.
+    fb_.fillRect(0, 0, w, 18, kInk);
+    if (menu_title_font_.valid()) {
+        menu_title_font_.draw(fb_, 6, 14, "PAGES", kPaper);
+        const char* hint = "TAB / ESC";
+        menu_title_font_.draw(fb_, w - 6 - menu_title_font_.textWidth(hint),
+                              14, hint, kPaper);
+    } else {
+        drawText6x8(6, 5, "PAGES", kPaper);
+    }
+    fb_.fillRect(0, 152, w, h - 152, kPaper);
+    fb_.fillRect(0, 152, w, 1, kGrid);
+    const char* foot = "ENTER OPEN    ESC CLOSE";
+    if (menu_label_font_.valid()) {
+        const int fw = menu_label_font_.textWidth(foot);
+        menu_label_font_.draw(fb_, (w - fw) / 2, 164, foot, kDim);
+    } else {
+        drawText6x8((w - static_cast<int>(std::strlen(foot)) * 6) / 2, 158,
+                    foot, kDim);
+    }
+}
+
 void PageManager::drawPageMenu() {
+    if (ui::retro()) {
+        drawRetroPageMenu();
+        return;
+    }
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
     if (w <= 0 || h <= 0 || pages_.empty()) return;
