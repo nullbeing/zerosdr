@@ -247,14 +247,19 @@ void FaxUIRenderer::render(const FaxView& view) {
 
     const bool chart = view.decoder.height() > 0;
     if (chart) {
-        int top = 0;
+        drawHeader(view);
+        int top = 20;
         if (view.strip) {
-            drawSpectrum(0, kSpecH, view);
-            drawWaterfall(kSpecH, kWfH, view);
-            top = kSpecH + kWfH;
+            drawSpectrum(20, 42, view);
+            drawWaterfall(62, 20, view);
+            top = 82;
         }
+        // A hairline separates the chart from the panadapter and the paper
+        // background of a duotone chart from the page.
+        fb_.fillRect(0, top - 1, 320, 1, pal_.grid);
         drawChart(top, kContentBottom - top, view);
         if (!view.message.empty()) {
+            fb_.fillRect(0, kContentBottom - 13, 320, 1, pal_.grid);
             fb_.fillRect(0, kContentBottom - 12, 320, 12, pal_.panel);
             char clipped[54];
             std::snprintf(clipped, sizeof(clipped), "%s", view.message.c_str());
