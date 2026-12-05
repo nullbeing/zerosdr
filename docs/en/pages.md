@@ -750,7 +750,7 @@ Everything is stored in `~/.config/zerosdr/config.json`.
 - **Theme** switches the whole UI between MODERN and RETRO (stored as
   `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
   Scanner and ACARS, green for the APRS list/console, cyan for the AIS
-  list/console, cool grey for the ADSB and SAT lists, cream for Settings.
+  list/console, cool grey for the ADSB and SAT lists, amber for Settings too (with a reverse-video title bar in IBM Plex Mono).
   Retro also uses IBM Plex Mono for the lists and the big readouts and
   B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
   falling back to the bitmap fonts when the packages are missing.

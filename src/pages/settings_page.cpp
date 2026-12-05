@@ -313,6 +313,12 @@ void SettingsPage::update(float delta_time) {
     render();
 }
 
+void SettingsPage::ensureTitleFont() const {
+    if (title_font_loaded_) return;
+    title_font_loaded_ = true;
+    ui::loadRetroText(title_font_, 12);
+}
+
 void SettingsPage::drawText(int x, int y, const char* text, uint16_t color) {
     int cursor = x;
     for (const char* p = text; p != nullptr && *p != '\0'; ++p) {
@@ -410,8 +416,16 @@ void SettingsPage::render() {
     // spectrum-coloured section labels, inverse highlight on the selection.
     fb_.clear(COLOR_BLACK);
     fb_.drawRect(1, 1, w - 2, h - 2, COLOR_TEXT_DIM);
-    drawText(6, 4, "SETTINGS", COLOR_YELLOW);
-    drawValue(4, ZEROSDR_VERSION, COLOR_TEXT_DIM);
+    if (ui::retro()) ensureTitleFont();
+    if (ui::retro() && title_font_.valid()) {
+        title_font_.draw(fb_, 6, 15, "SETTINGS", COLOR_YELLOW);
+        const int vw = title_font_.textWidth(ZEROSDR_VERSION);
+        title_font_.draw(fb_, w - 10 - vw, 15, ZEROSDR_VERSION,
+                         COLOR_TEXT_DIM);
+    } else {
+        drawText(6, 4, "SETTINGS", COLOR_YELLOW);
+        drawValue(4, ZEROSDR_VERSION, COLOR_TEXT_DIM);
+    }
 
     const int top = 22;
     const int row_h = 13;
@@ -508,12 +522,12 @@ void SettingsPage::render() {
     }
 
     if (ui::retro()) {
-        ui::applyPaper(fb_, ui::Paper::Cream);
+        ui::applyPaper(fb_, ui::Paper::Amber, 18, -1);
         if (!editing_ && selected_ < static_cast<int>(items_.size()) &&
             !items_[selected_].header) {
             const int first = (selected_ >= visible) ? selected_ - visible + 1 : 0;
             const int y = top + (selected_ - first) * row_h;
-            ui::tintPaperBand(fb_, ui::Paper::Cream, y - 2, row_h - 1);
+            ui::tintPaperBand(fb_, ui::Paper::Amber, y - 2, row_h - 1);
         }
     }
     fb_.update();

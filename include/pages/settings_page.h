@@ -4,6 +4,7 @@
 #include "core/ipage.h"
 #include "framebuffer.h"
 #include "input_handler.h"
+#include "ui/ttf_text.h"
 
 #include <string>
 #include <vector>
@@ -70,6 +71,7 @@ private:
     void commitEdit();
     void render();
     void drawText(int x, int y, const char* text, uint16_t color);
+    void ensureTitleFont() const;
     int drawValue(int y, const char* text, uint16_t color);
     void drawIcon(Kind kind, int x, int y, uint16_t color);
     void drawBar(int x, int y, int w, float value, uint16_t color);
@@ -94,6 +96,8 @@ private:
     Kind edit_kind_ = Kind::Info;
     std::string edit_buffer_;
 
+    mutable TtfText title_font_;
+    mutable bool title_font_loaded_ = false;
     bool dirty_ = true;
     bool back_armed_ = false;
     float render_accum_ = 0.0f;

@@ -510,7 +510,7 @@ CPU），页面在解码期间仍可操作。
   **设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
 - **主题**在 MODERN 与 RETRO 之间切换（保存在 `ui.theme`）。RETRO 把文字页画成
   纸色底、深色字：扫描器/ACARS 用琥珀纸，APRS 列表和控制台用绿纸，AIS 列表和控制台
-  用青纸，ADSB/SAT 列表用冷灰纸，设置页用米白纸；列表和大数字用 IBM Plex Mono，
+  用青纸，ADSB/SAT 列表用冷灰纸，设置页也用琥珀纸（标题条反相、IBM Plex Mono）；列表和大数字用 IBM Plex Mono，
   ACARS 和 ADSB 状态栏用 B612 Mono（空客驾驶舱字体），缺字体时回退点阵。SDR、频谱、RFI、
   ADSB 雷达/PFD、AIS PLOT/DOSSIER、SAT 天空/跟踪、FAX 和图像页在两个主题下都保持
   磷光样式。扫描器页的 `I` 键仍可单独切换纸色；
