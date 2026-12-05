@@ -183,6 +183,10 @@ private:
     // Shared SDR demodulator for the SSB modes (the channelizer feeds it
     // 64 kS/s complex samples).
     AudioDemodulator ssb_demod_{scanner::Channelizer::kChannelRate, 48000};
+    scanner::WideFmChannelizer wfm_chan_;
+    std::vector<std::complex<float>> wfm_iq_;
+    AudioDemodulator wfm_demod_{scanner::WideFmChannelizer::kChannelRate, 48000};
+    bool wfm_inited_ = false;
     std::vector<std::complex<float>> ssb_iq_;
     std::atomic<int> ssb_bw_{1};       // index into kSsbBandwidths
     std::atomic<int> fine_hz_{0};      // SSB fine tuning offset

@@ -12,8 +12,8 @@
 
 namespace scanner {
 
-enum class Mode { AM = 0, NFM = 1, USB = 2, LSB = 3 };
-constexpr int kModeCount = 4;
+enum class Mode { AM = 0, NFM = 1, USB = 2, LSB = 3, WFM = 4 };
+constexpr int kModeCount = 5;
 inline bool isSsb(Mode mode) { return mode == Mode::USB || mode == Mode::LSB; }
 const char* modeName(Mode mode);
 
@@ -76,6 +76,30 @@ uint32_t snapToRaster(double hz, uint32_t raster_hz);
 // (every channel raster divides 28.8 MHz) are not real signals.
 constexpr uint32_t kCrystalHz = 28800000;
 bool isCrystalHarmonic(uint32_t hz, uint32_t half_width_hz = 2000);
+
+// Wide FM channel: shifts by `offset_hz`, decimates 1.024 MS/s -> 256 kS/s
+// with a ~110 kHz filter, and leaves the FM demodulation to the shared SDR
+// demodulator.
+class WideFmChannelizer {
+public:
+    static constexpr uint32_t kInputRate = 1024000;
+    static constexpr uint32_t kDecimation = 4;
+    static constexpr uint32_t kChannelRate = kInputRate / kDecimation;
+
+    WideFmChannelizer();
+
+    void reset();
+    void setOffset(double offset_hz);
+    float process(const uint8_t* iq, size_t bytes,
+                  std::vector<std::complex<float>>& out);
+
+private:
+    double offset_hz_ = 0.0;
+    double nco_phase_ = 0.0;
+    std::vector<float> taps_;
+    std::vector<std::complex<float>> buf_;
+    size_t next_ = 0;
+};
 
 // Narrow-band receiver: shifts a signal at `offset_hz` from the tuner LO to
 // baseband, decimates 1.024 MS/s -> 64 kS/s, applies a channel filter and

@@ -47,6 +47,7 @@ const char* modeName(Mode mode) {
         case Mode::NFM: return "NFM";
         case Mode::USB: return "USB";
         case Mode::LSB: return "LSB";
+        case Mode::WFM: return "FM";
     }
     return "?";
 }
@@ -217,6 +218,64 @@ float channelPeakDb(const std::vector<float>& db, const SliceGeometry& geo,
 
 // ---------------------------------------------------------------------------
 // Channelizer
+
+WideFmChannelizer::WideFmChannelizer() {
+    // 256 kS/s output, ~220 kHz wide channel: cutoff 110 kHz.
+    taps_ = designLowpass(96, 110000.0 / static_cast<double>(kInputRate));
+    reset();
+}
+
+void WideFmChannelizer::reset() {
+    nco_phase_ = 0.0;
+    buf_.assign(taps_.size() - 1, {0.0f, 0.0f});
+    next_ = taps_.size() - 1;
+}
+
+void WideFmChannelizer::setOffset(double offset_hz) { offset_hz_ = offset_hz; }
+
+float WideFmChannelizer::process(const uint8_t* iq, size_t bytes,
+                                 std::vector<std::complex<float>>& out) {
+    out.clear();
+    const size_t n = bytes / 2;
+    if (n == 0) return -200.0f;
+
+    const double w = -2.0 * kPi * offset_hz_ / static_cast<double>(kInputRate);
+    std::complex<float> rot(static_cast<float>(std::cos(nco_phase_)),
+                            static_cast<float>(std::sin(nco_phase_)));
+    const std::complex<float> step(static_cast<float>(std::cos(w)),
+                                   static_cast<float>(std::sin(w)));
+    buf_.reserve(buf_.size() + n);
+    for (size_t i = 0; i < n; ++i) {
+        const std::complex<float> x((iq[2 * i] - 127.5f) / 128.0f,
+                                    (iq[2 * i + 1] - 127.5f) / 128.0f);
+        buf_.push_back(x * rot);
+        rot *= step;
+        if ((i & 255) == 255) rot /= std::abs(rot);
+    }
+    nco_phase_ = std::fmod(nco_phase_ + w * static_cast<double>(n), 2.0 * kPi);
+
+    const size_t taps = taps_.size();
+    size_t pos = next_;
+    double power = 0.0;
+    while (pos < buf_.size()) {
+        const std::complex<float>* x = &buf_[pos + 1 - taps];
+        float re = 0.0f;
+        float im = 0.0f;
+        for (size_t t = 0; t < taps; ++t) {
+            re += x[t].real() * taps_[t];
+            im += x[t].imag() * taps_[t];
+        }
+        out.emplace_back(re, im);
+        power += static_cast<double>(re) * re + static_cast<double>(im) * im;
+        pos += kDecimation;
+    }
+    const size_t keep_from = buf_.size() - (taps - 1);
+    next_ = pos - keep_from;
+    buf_.erase(buf_.begin(), buf_.begin() + keep_from);
+
+    if (out.empty()) return -200.0f;
+    return powerToDb(static_cast<float>(power / out.size()));
+}
 
 Channelizer::Channelizer() {
     // -6 dB at 32 kHz: flat to ~10 kHz, >70 dB down from ~54 kHz, so

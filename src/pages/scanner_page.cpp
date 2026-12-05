@@ -69,6 +69,7 @@ const ScannerPage::Preset ScannerPage::kPresets[] = {
     {"40M LSB", 7000000, 7200000, Mode::LSB, 1000},
     {"20M USB", 14000000, 14350000, Mode::USB, 1000},
     {"2M SSB", 144100000, 144300000, Mode::USB, 1000},
+    {"FM BC", 87500000, 108000000, Mode::WFM, 100000},
 };
 const int ScannerPage::kPresetCount =
     static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
@@ -219,6 +220,15 @@ std::string ScannerPage::nextUserName() const {
 void ScannerPage::onEnter() {
     std::cout << "ScannerPage: entering" << std::endl;
     view_.setInverted(ui::retro());
+    if (!wfm_inited_) {
+        wfm_inited_ = true;
+        wfm_demod_.setMode(AudioDemodulator::MODE_FM);
+        wfm_demod_.setDemodBandwidth(200000);
+        wfm_demod_.setAudioAGC(true);
+        wfm_demod_.setSquelch(0.0f);
+        wfm_demod_.setVolume(0.65f);
+        wfm_demod_.setDeemphasis(true);
+    }
     if (!ssb_inited_) {
         ssb_inited_ = true;
         ssb_demod_.setAudioAGC(true);
@@ -449,6 +459,10 @@ void ScannerPage::tuneTo(uint32_t hz) {
         ssb_mode_applied_ = static_cast<int>(mode);
         ssb_bw_applied_ = ssb_bw_.load();
         ssb_demod_.resetStreamingState();
+    } else if (mode == scanner::Mode::WFM) {
+        wfm_chan_.setOffset(static_cast<double>(hz) - lo);
+        wfm_chan_.reset();
+        wfm_demod_.resetStreamingState();
     }
     chan_.reset();
     usleep(kSettleUs);
@@ -554,7 +568,10 @@ void ScannerPage::workerLoop() {
     while (run_) {
         applyGain();
         const Mode want = bandMode(tuned_band_);
-        if (chan_.mode() != want) chan_.setMode(want);
+        if (chan_.mode() != want) {
+            chan_.setMode(want);
+            applied_offset_ = -1.0;
+        }
         if (scanner::isSsb(want)) {
             const int bw = ssb_bw_.load();
             if (ssb_mode_applied_ != static_cast<int>(want)) {
@@ -671,15 +688,23 @@ bool ScannerPage::listenChunk() {
     const auto result = scanner::detectSignals(db, geo, threshold, band.raster_hz);
     const Mode mode = chan_.mode();
     const bool ssb = scanner::isSsb(mode);
+    const bool wfm = mode == Mode::WFM;
     const double offset = static_cast<double>(tuned_hz_) - lo_hz_;
-    const double listen_offset = offset + fine_hz_.load();
+    const double listen_offset = offset + (ssb ? fine_hz_.load() : 0);
     if (std::fabs(listen_offset - applied_offset_) > 0.5) {
-        chan_.setOffset(listen_offset);
-        chan_.reset();
-        ssb_demod_.resetStreamingState();
+        if (wfm) {
+            wfm_chan_.setOffset(listen_offset);
+            wfm_chan_.reset();
+            wfm_demod_.resetStreamingState();
+        } else {
+            chan_.setOffset(listen_offset);
+            chan_.reset();
+            ssb_demod_.resetStreamingState();
+        }
         applied_offset_ = listen_offset;
     }
-    const double half_bw = ssb ? 3000.0 : (mode == Mode::AM ? 4000.0 : 6000.0);
+    const double half_bw = wfm ? 100000.0
+                               : (ssb ? 3000.0 : (mode == Mode::AM ? 4000.0 : 6000.0));
     const float level = scanner::channelPeakDb(db, geo, offset, half_bw);
     const float snr = level - result.floor_db;
 
@@ -687,11 +712,14 @@ bool ScannerPage::listenChunk() {
     if (ssb) {
         chan_.channelize(iq.data(), iq.size(), ssb_iq_);
         ssb_demod_.processBaseband(ssb_iq_, pcm);
+    } else if (wfm) {
+        wfm_chan_.process(iq.data(), iq.size(), wfm_iq_);
+        wfm_demod_.processBaseband(wfm_iq_, pcm);
     } else {
         chan_.process(iq.data(), iq.size(), pcm);
     }
     float chunk_af = chan_.audioRms();
-    if (ssb && !pcm.empty()) {
+    if ((ssb || wfm) && !pcm.empty()) {
         double sum = 0.0;
         for (int16_t v : pcm) sum += static_cast<double>(v) * v;
         chunk_af = static_cast<float>(std::sqrt(sum / pcm.size()) / 30000.0);

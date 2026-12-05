@@ -298,7 +298,7 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
 | `←` / `→` | 门限 −/+ 1 dB；USB/LSB 时改为细调 −/+ 100 Hz |
 | `L` | 锁定/解锁当前频率 |
 | `Backspace` | 清除全部锁定 |
-| `D` | AM / NFM / USB / LSB |
+| `D` | AM / NFM / USB / LSB / FM |
 | `Fn+B` | USB/LSB 带宽（2.4 / 2.7 / 3.0 kHz） |
 | `G` | 增益：AUTO，约 10/20/30/40/50 dB |
 | `T` | hang time 0.5 / 1 / 2 / 3 / 5 / 10 秒 |
@@ -308,10 +308,12 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
 
 `R` 打开范围编辑器：PRESET 行用 `←`/`→` 选择 `ALL`（依次扫描所有预设）、内置预设
 （AIR、MARINE、2M、70CM、PMR446、FRS/GMRS、NOAA WX、80M LSB、40M LSB、
-20M USB、2M SSB）或自定义 `USER n`；
+20M USB、2M SSB、FM BC（87.5–108 MHz，100 kHz 栅格））或自定义 `USER n`；
 `+ ADD NEW` 可填 START/STOP/MODE/STEP 并保存，最多 16 个。设置、预设和锁定保存在
 `config.json` 的 `scanner` 段。
 
+FM（WFM）用 256 kS/s 宽通道（110 kHz 滤波）和 SDR 页的鉴频/去加重，单声道、
+50 µs 去加重；扫描器对准电台峰值播放，强台过载时用手动增益。
 USB/LSB 复用 SDR 页的 Weaver 解调器：通道化后以 64 kS/s 复数样本送入，只有
 一份 SSB 实现。SSB 下扫描器仍按载波停留，语音最好在已知频段（7.050–7.070、
 14.2–14.3）用 1 kHz 栅格找；锁定后 `←`/`→` 以 100 Hz 细调（读数显示 `F+200`）。

@@ -519,7 +519,7 @@ The listening window also keeps neighbouring signals in the list up to date.
 | `←` / `→` | Threshold −/+ 1 dB; with USB/LSB, fine tune −/+ 100 Hz |
 | `L` | Lock out the tuned frequency (or restore it) |
 | `Backspace` | Clear all lockouts |
-| `D` | Mode AM / NFM / USB / LSB |
+| `D` | Mode AM / NFM / USB / LSB / FM |
 | `Fn+B` | USB/LSB bandwidth (2.4 / 2.7 / 3.0 kHz) |
 | `G` | Gain: AUTO, then roughly 10/20/30/40/50 dB |
 | `T` | Hang time 0.5 / 1 / 2 / 3 / 5 / 10 s |
@@ -533,8 +533,9 @@ The listening window also keeps neighbouring signals in the list up to date.
   step, and parks on whatever it finds. The bottom strip shows
   `ALL n PRESETS` and the preset currently being swept or listened to.
 - The built-in presets: AIR 118–137 AM, MARINE, 2M HAM, 70CM HAM, PMR446,
-  FRS/GMRS, NOAA WX, 80M LSB, 40M LSB, 20M USB and 2M SSB. The RTL-SDR Blog
-  V4 can tune the HF presets directly.
+  FRS/GMRS, NOAA WX, 80M LSB, 40M LSB, 20M USB, 2M SSB and FM BC
+  (87.5–108 MHz, 100 kHz raster). The RTL-SDR Blog V4 can tune the HF
+  presets directly.
 - Your own presets (`USER 1`, `USER 2`, ...). `Backspace` twice on the
   PRESET line deletes the one shown.
 - **+ ADD NEW**: fill in START/STOP, MODE and STEP below, then `Enter` saves
@@ -561,6 +562,10 @@ Notes:
   (a direct-conversion artefact) are dropped.
 - Steady carriers on multiples of the dongle's 28.8 MHz crystal (144.000,
   432.000 MHz, ...) are generated inside the RTL-SDR and are ignored.
+- FM (WFM) uses a 256 kS/s wide channel (110 kHz filter) and the SDR page's
+  FM discriminator/deemphasis; it is mono, with the usual 50 µs deemphasis.
+  The scanner finds the station peak and plays it; use manual gain if a
+  strong transmitter overloads the front end.
 - USB/LSB reuse the SDR page's Weaver demodulator: the channelizer feeds it
   64 kS/s complex samples, so there is only one SSB implementation. In SSB
   the scanner still parks on carriers, but voice is best found in a known
