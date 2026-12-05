@@ -496,7 +496,7 @@ and ZeroSDR plays it through ALSA. Reception works offline.
 
 ![Scanner with a live signal list](../../images/scanner.png)
 
-`Tab` → **Scanner** (second row, after RADAR, AIS and APRS). An amber,
+`Tab` → **Scanner** (second row, after AIS/APRS). An amber,
 tape-deck styled scanner built for finding signals with as few key presses
 as possible.
 
@@ -746,17 +746,19 @@ Everything is stored in `~/.config/zerosdr/config.json`.
 
 - Hidden pages are listed under `menu.hidden`; the remaining tiles flow up to
   fill the gap, five per row. **Settings itself can never be hidden**, and the
-  RADAR shortcut disappears together with ADSB.
+  there is no separate RADAR tile: the radar lives inside ADSB (Enter cycles
+  radar -> detail -> list).
 - **Theme** switches the whole UI between MODERN and RETRO (stored as
   `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
   Scanner and ACARS, green for the APRS list/console, cyan for the AIS
-  list/console, cool grey for the ADSB and SAT lists, amber for Settings too (with a reverse-video title bar in IBM Plex Mono).
+  list/console, amber for the ADSB list, cool grey for the SAT list, amber for Settings too (with a reverse-video title bar in IBM Plex Mono).
   Retro also uses IBM Plex Mono for the lists and the big readouts and
   B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
   falling back to the bitmap fonts when the packages are missing.
   Instrument pages (SDR, Spectrum,
-  RFI, ADSB radar/PFD, AIS plot/dossier, SAT sky/track and image views) keep
-  their phosphor look in both themes. The FAX page follows the switch: RETRO
+  ADSB radar/PFD, AIS plot/dossier, SAT sky/track and image views) keep their
+  phosphor look in both themes. RFI also follows: RETRO gives it the amber
+  sheet with ink traces and an ink/teal difference waterfall. The FAX page follows the switch: RETRO
   gives it amber paper with a thermal-grey waterfall and a paper/ink duotone
   chart; MODERN keeps the dark instrument palette. The Scanner `I` key still toggles
   paper in place.

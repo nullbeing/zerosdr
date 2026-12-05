@@ -599,7 +599,6 @@ void PageManager::openPageMenu() {
         }
         add(i, false);
     }
-    add(adsb_index, true);
     add(ais_index, false);
     add(aprs_index, false);
     add(fax_index, false);

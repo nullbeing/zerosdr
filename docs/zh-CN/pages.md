@@ -13,7 +13,7 @@
 
 ## ADSB 页面
 
-按 `Tab` 打开页面菜单（SDR、频谱、ADSB、ACARS，第二行是 RADAR、AIS、APRS）。ADSB 列表按键：
+按 `Tab` 打开页面菜单（SDR、频谱、ADSB、ACARS，第二行是 AIS、APRS）。ADSB 列表按键：
 
 | 按键 | 功能 |
 |---|---|
@@ -276,7 +276,7 @@ DETAIL 的轨迹面板会保留选中站点最近的轨迹：画在缓存地图�
 
 ## 扫描仪页面
 
-`Tab` → **扫描仪**（第二行，RADAR / AIS / APRS / FAX 之后）。琥珀色“磁带机”风格，
+`Tab` → **扫描仪**（第二行，AIS / APRS / FAX 之后）。琥珀色“磁带机”风格，
 目标是尽量少按键地找到信号。
 
 - 顶部显示状态（`SCAN` / `LOCK` / `HANG` / `HOLD`）、活动信号数、电量和时钟
@@ -326,7 +326,7 @@ PMR446 为 6.25 kHz，海事/气象为 12.5/25 kHz）；直流尖峰、镜像和
 
 ## 宽带频谱页
 
-`Tab` 打开页面菜单（SDR / 频谱 / ADSB / ACARS，第二行还有 RADAR、AIS、APRS）。频谱页是一个 qspectrumanalyzer 风格的
+`Tab` 打开页面菜单（SDR / 频谱 / ADSB / ACARS，第二行还有 AIS、APRS）。频谱页是一个 qspectrumanalyzer 风格的
 扫描式频谱仪：把 RTL-SDR 在用户指定的起止频率之间反复调谐，把每一片拼成一条宽
 频谱，下面配瀑布。RTL-SDR V4 的范围是 24–1766 MHz。
 
@@ -507,13 +507,12 @@ CPU），页面在解码期间仍可操作。
 | ABOUT | 固件版本 |
 
 - 隐藏列表存在 `menu.hidden`；隐藏后后续图标顺位前移填补空位，仍保持一行五个；
-  **设置页自身不可隐藏**，隐藏 ADSB 时 RADAR 快捷入口一并消失；
+  **设置页自身不可隐藏**，菜单里不再有单独的 RADAR 入口，雷达就在 ADSB 页内（Enter 循环 雷达→详情→列表）；
 - **主题**在 MODERN 与 RETRO 之间切换（保存在 `ui.theme`）。RETRO 把文字页画成
   纸色底、深色字：扫描器/ACARS 用琥珀纸，APRS 列表和控制台用绿纸，AIS 列表和控制台
-  用青纸，ADSB/SAT 列表用冷灰纸，设置页也用琥珀纸（标题条反相、IBM Plex Mono）；列表和大数字用 IBM Plex Mono，
-  ACARS 和 ADSB 状态栏用 B612 Mono（空客驾驶舱字体），缺字体时回退点阵。SDR、频谱、RFI、
-  ADSB 雷达/PFD、AIS PLOT/DOSSIER、SAT 天空/跟踪和图像页在两个主题下保持磷光样式；
-  FAX 页跟随主题：RETRO 用琥珀纸、热敏灰瀑布和纸/墨双色图，MODERN 保持暗色仪器配色。RETRO 下 `Tab` 页面菜单变成同色纸上的印刷索引：线框图标 + 编号 + 标题条，
+  用青纸，ADSB 列表用琥珀纸、SAT 列表用冷灰纸，设置页也用琥珀纸（标题条反相、IBM Plex Mono）；列表和大数字用 IBM Plex Mono，
+  ACARS 和 ADSB 状态栏用 B612 Mono（空客驾驶舱字体），缺字体时回退点阵。SDR、频谱、ADSB 雷达/PFD、AIS PLOT/DOSSIER、SAT 天空/跟踪和图像页在两个主题下保持磷光样式；
+  FAX 和 RFI 也跟随主题：RETRO 用琥珀纸、热敏灰/墨青瀑布和纸/墨双色图，MODERN 保持暗色仪器配色。RETRO 下 `Tab` 页面菜单变成同色纸上的印刷索引：线框图标 + 编号 + 标题条，
   选中项反相；扫描器页的 `I`
   键仍可单独切换纸色；
 - 地图背景固定开启，只能切换地图源；
