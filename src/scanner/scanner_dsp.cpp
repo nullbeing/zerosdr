@@ -45,6 +45,8 @@ const char* modeName(Mode mode) {
     switch (mode) {
         case Mode::AM: return "AM";
         case Mode::NFM: return "NFM";
+        case Mode::USB: return "USB";
+        case Mode::LSB: return "LSB";
     }
     return "?";
 }
@@ -226,7 +228,12 @@ Channelizer::Channelizer() {
 
 void Channelizer::designChannelFilter() {
     // AM: -6 dB at 5 kHz (8.33/25 kHz airband). NFM: 7.5 kHz (+/-5 kHz dev).
-    const double cutoff = (mode_ == Mode::AM) ? 5000.0 : 7500.0;
+    double cutoff = 7500.0;
+    if (mode_ == Mode::AM) {
+        cutoff = 5000.0;
+    } else if (isSsb(mode_)) {
+        cutoff = 3200.0;
+    }
     chan_taps_ = designLowpass(95, cutoff / kChannelRate);
 }
 
@@ -254,9 +261,9 @@ void Channelizer::setMode(Mode mode) {
     reset();
 }
 
-float Channelizer::process(const uint8_t* iq, size_t bytes,
-                           std::vector<int16_t>& pcm) {
-    pcm.clear();
+float Channelizer::channelize(const uint8_t* iq, size_t bytes,
+                              std::vector<std::complex<float>>& out) {
+    out.clear();
     const size_t n = bytes / 2;
     if (n == 0) return -200.0f;
 
@@ -295,20 +302,11 @@ float Channelizer::process(const uint8_t* iq, size_t bytes,
     decim_next_ = pos - keep_from;
     decim_buf_.erase(decim_buf_.begin(), decim_buf_.begin() + keep_from);
 
-    // 3) Channel filter, demodulate, condition the audio.
+    // 3) Channel filter.
     const size_t ctaps = chan_taps_.size();
-    const float dc_r = std::exp(-2.0f * static_cast<float>(kPi) * 30.0f / kChannelRate);
-    const float lp_fc = (mode_ == Mode::AM) ? 4000.0f : 3200.0f;
-    const float lp_a = 1.0f - std::exp(-2.0f * static_cast<float>(kPi) * lp_fc / kChannelRate);
-    const float att = 1.0f - std::exp(-1.0f / (0.005f * kChannelRate));
-    const float rel = 1.0f - std::exp(-1.0f / (0.300f * kChannelRate));
-    const float max_gain = (mode_ == Mode::AM) ? 400.0f : 6.0f;
-    const float fm_scale = static_cast<float>(kChannelRate / (2.0 * kPi * 5000.0));
-
     chan_hist_.insert(chan_hist_.end(), baseband_.begin(), baseband_.end());
-    audio64_.resize(baseband_.size());
+    out.resize(baseband_.size());
     double power = 0.0;
-    double sq = 0.0;
     for (size_t k = 0; k < baseband_.size(); ++k) {
         const std::complex<float>* x = &chan_hist_[k];
         float re = 0.0f;
@@ -317,9 +315,36 @@ float Channelizer::process(const uint8_t* iq, size_t bytes,
             re += x[t].real() * chan_taps_[t];
             im += x[t].imag() * chan_taps_[t];
         }
-        const std::complex<float> y(re, im);
-        power += std::norm(y);
+        out[k] = std::complex<float>(re, im);
+        power += std::norm(out[k]);
+    }
+    chan_hist_.erase(chan_hist_.begin(), chan_hist_.begin() + baseband_.size());
 
+    if (out.empty()) return -200.0f;
+    return powerToDb(static_cast<float>(power / out.size()));
+}
+
+float Channelizer::process(const uint8_t* iq, size_t bytes,
+                           std::vector<int16_t>& pcm) {
+    pcm.clear();
+    const float db = channelize(iq, bytes, chan_out_);
+    const size_t count = chan_out_.size();
+    if (count == 0) return db;
+    // AM/NFM conditioning. SSB is demodulated by the shared SDR path.
+    if (isSsb(mode_)) return db;
+
+    const float dc_r = std::exp(-2.0f * static_cast<float>(kPi) * 30.0f / kChannelRate);
+    const float lp_fc = (mode_ == Mode::AM) ? 4000.0f : 3200.0f;
+    const float lp_a = 1.0f - std::exp(-2.0f * static_cast<float>(kPi) * lp_fc / kChannelRate);
+    const float att = 1.0f - std::exp(-1.0f / (0.005f * kChannelRate));
+    const float rel = 1.0f - std::exp(-1.0f / (0.300f * kChannelRate));
+    const float max_gain = (mode_ == Mode::AM) ? 400.0f : 6.0f;
+    const float fm_scale = static_cast<float>(kChannelRate / (2.0 * kPi * 5000.0));
+
+    audio64_.resize(count);
+    double sq = 0.0;
+    for (size_t k = 0; k < count; ++k) {
+        const std::complex<float> y = chan_out_[k];
         float a;
         if (mode_ == Mode::AM) {
             a = std::abs(y);
@@ -341,13 +366,10 @@ float Channelizer::process(const uint8_t* iq, size_t bytes,
         sq += static_cast<double>(out) * out;
         audio64_[k] = std::clamp(out, -1.0f, 1.0f);
     }
-    chan_hist_.erase(chan_hist_.begin(), chan_hist_.begin() + baseband_.size());
 
-    if (!baseband_.empty()) {
-        audio_rms_ = static_cast<float>(std::sqrt(sq / baseband_.size()));
-    }
+    audio_rms_ = static_cast<float>(std::sqrt(sq / count));
 
-    // 4) 64 kHz -> 48 kHz, streaming linear interpolation.
+    // 64 kHz -> 48 kHz, streaming linear interpolation.
     const double ratio = static_cast<double>(kChannelRate) / kAudioRate;
     const double len = static_cast<double>(audio64_.size());
     double p = resamp_pos_;
@@ -365,8 +387,7 @@ float Channelizer::process(const uint8_t* iq, size_t bytes,
         resamp_last_ = audio64_.back();
     }
 
-    if (baseband_.empty()) return -200.0f;
-    return powerToDb(static_cast<float>(power / baseband_.size()));
+    return db;
 }
 
 // ---------------------------------------------------------------------------

@@ -41,6 +41,7 @@ struct ScannerSnapshot {
 
     uint32_t tuned_hz = 0;     // 0 while sweeping
     uint32_t tuned_id = 0;
+    int fine_hz = 0;           // SSB fine tuning offset
     uint32_t sweep_hz = 0;
     int sweep_progress = 0;    // 0..100
     bool active = false;       // carrier present on the tuned frequency

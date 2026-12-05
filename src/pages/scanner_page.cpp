@@ -26,12 +26,12 @@ constexpr double kDropout = 0.4;          // carrier gap before HANG starts
 constexpr double kKeepSeconds = 30.0;     // forget signals unheard this long
 constexpr double kSkipSnooze = 15.0;      // ENTER skips a frequency this long
 constexpr float kHysteresisDb = 3.0f;
-constexpr uint32_t kMinHz = 24000000;
+constexpr uint32_t kMinHz = 500000;
 constexpr uint32_t kMaxHz = 1766000000;
 constexpr uint32_t kMaxSpanHz = 300000000;
 constexpr uint32_t kMinSpanHz = 25000;
 // Channel steps offered in the range editor.
-constexpr uint32_t kSteps[] = {2500, 5000, 6250, 10000, 12500, 25000};
+constexpr uint32_t kSteps[] = {1000, 2500, 5000, 6250, 10000, 12500, 25000};
 constexpr int kStepCount = static_cast<int>(sizeof(kSteps) / sizeof(kSteps[0]));
 
 bool validRange(uint32_t start, uint32_t stop) {
@@ -65,6 +65,10 @@ const ScannerPage::Preset ScannerPage::kPresets[] = {
     {"PMR446", 446000000, 446200000, Mode::NFM, 6250},
     {"FRS/GMRS", 462550000, 467725000, Mode::NFM, 12500},
     {"NOAA WX", 162400000, 162550000, Mode::NFM, 25000},
+    {"80M LSB", 3500000, 3800000, Mode::LSB, 1000},
+    {"40M LSB", 7000000, 7200000, Mode::LSB, 1000},
+    {"20M USB", 14000000, 14350000, Mode::USB, 1000},
+    {"2M SSB", 144100000, 144300000, Mode::USB, 1000},
 };
 const int ScannerPage::kPresetCount =
     static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
@@ -89,6 +93,8 @@ void ScannerPage::cleanup() { stopWorker(); }
 
 // ---------------------------------------------------------------------------
 // Settings
+
+const uint32_t ScannerPage::kSsbBandwidths[3] = {2400, 2700, 3000};
 
 void ScannerPage::loadSettings() {
     const auto& data = AppConfig::instance().data();
@@ -138,6 +144,7 @@ void ScannerPage::loadSettings() {
         }
     }
     all_mode_ = s.value("all_mode", false);
+    ssb_bw_ = std::clamp(s.value("ssb_bandwidth", 1), 0, 2);
 }
 
 void ScannerPage::saveSettings() {
@@ -158,6 +165,7 @@ void ScannerPage::saveSettings() {
                            ? gain_options_[gi - 1]
                            : -1;
     s["all_mode"] = all_mode_;
+    s["ssb_bandwidth"] = ssb_bw_.load();
     nlohmann::json users = nlohmann::json::array();
     for (const auto& b : user_presets_) {
         users.push_back({{"name", b.name},
@@ -211,6 +219,14 @@ std::string ScannerPage::nextUserName() const {
 void ScannerPage::onEnter() {
     std::cout << "ScannerPage: entering" << std::endl;
     view_.setInverted(ui::retro());
+    if (!ssb_inited_) {
+        ssb_inited_ = true;
+        ssb_demod_.setAudioAGC(true);
+        ssb_demod_.setSquelch(0.0f);
+        ssb_demod_.setVolume(1.0f);
+        ssb_demod_.setDeemphasis(false);
+        ssb_demod_.setDemodBandwidth(kSsbBandwidths[ssb_bw_.load()]);
+    }
     {
         std::lock_guard<std::mutex> lock(mutex_);
         error_.clear();
@@ -420,8 +436,20 @@ void ScannerPage::tuneTo(uint32_t hz) {
                           : static_cast<double>(hz) + kListenOffsetHz;
     const int band = bandFor(hz);
     sdr_.setFrequency(static_cast<uint32_t>(lo));
-    chan_.setMode(bandMode(band));
+    const scanner::Mode mode = bandMode(band);
+    chan_.setMode(mode);
     chan_.setOffset(static_cast<double>(hz) - lo);
+    applied_offset_ = static_cast<double>(hz) - lo;
+    fine_hz_ = 0;
+    if (scanner::isSsb(mode)) {
+        ssb_demod_.setMode(mode == scanner::Mode::LSB
+                               ? AudioDemodulator::MODE_LSB
+                               : AudioDemodulator::MODE_USB);
+        ssb_demod_.setDemodBandwidth(kSsbBandwidths[ssb_bw_.load()]);
+        ssb_mode_applied_ = static_cast<int>(mode);
+        ssb_bw_applied_ = ssb_bw_.load();
+        ssb_demod_.resetStreamingState();
+    }
     chan_.reset();
     usleep(kSettleUs);
     sdr_.flushBuffer();
@@ -527,6 +555,20 @@ void ScannerPage::workerLoop() {
         applyGain();
         const Mode want = bandMode(tuned_band_);
         if (chan_.mode() != want) chan_.setMode(want);
+        if (scanner::isSsb(want)) {
+            const int bw = ssb_bw_.load();
+            if (ssb_mode_applied_ != static_cast<int>(want)) {
+                ssb_demod_.setMode(want == scanner::Mode::LSB
+                                       ? AudioDemodulator::MODE_LSB
+                                       : AudioDemodulator::MODE_USB);
+                ssb_mode_applied_ = static_cast<int>(want);
+                ssb_demod_.resetStreamingState();
+            }
+            if (ssb_bw_applied_ != bw) {
+                ssb_demod_.setDemodBandwidth(kSsbBandwidths[bw]);
+                ssb_bw_applied_ = bw;
+            }
+        }
         handleRequests();
 
         bool ok;
@@ -627,13 +669,33 @@ bool ScannerPage::listenChunk() {
     const auto geo = geometry(lo_hz_, band);
     const float threshold = threshold_db_.load();
     const auto result = scanner::detectSignals(db, geo, threshold, band.raster_hz);
+    const Mode mode = chan_.mode();
+    const bool ssb = scanner::isSsb(mode);
     const double offset = static_cast<double>(tuned_hz_) - lo_hz_;
-    const double half_bw = chan_.mode() == Mode::AM ? 4000.0 : 6000.0;
+    const double listen_offset = offset + fine_hz_.load();
+    if (std::fabs(listen_offset - applied_offset_) > 0.5) {
+        chan_.setOffset(listen_offset);
+        chan_.reset();
+        ssb_demod_.resetStreamingState();
+        applied_offset_ = listen_offset;
+    }
+    const double half_bw = ssb ? 3000.0 : (mode == Mode::AM ? 4000.0 : 6000.0);
     const float level = scanner::channelPeakDb(db, geo, offset, half_bw);
     const float snr = level - result.floor_db;
 
     std::vector<int16_t>& pcm = listen_pcm_;
-    chan_.process(iq.data(), iq.size(), pcm);
+    if (ssb) {
+        chan_.channelize(iq.data(), iq.size(), ssb_iq_);
+        ssb_demod_.processBaseband(ssb_iq_, pcm);
+    } else {
+        chan_.process(iq.data(), iq.size(), pcm);
+    }
+    float chunk_af = chan_.audioRms();
+    if (ssb && !pcm.empty()) {
+        double sum = 0.0;
+        for (int16_t v : pcm) sum += static_cast<double>(v) * v;
+        chunk_af = static_cast<float>(std::sqrt(sum / pcm.size()) / 30000.0);
+    }
 
     const double t = now();
     bool play = false;
@@ -645,7 +707,7 @@ bool ScannerPage::listenChunk() {
         tuned_snr_ = snr;
         floor_db_ = floor_db_ == 0.0f ? result.floor_db
                                       : 0.8f * floor_db_ + 0.2f * result.floor_db;
-        af_level_ = std::clamp(chan_.audioRms() / 0.5f, 0.0f, 1.0f);
+        af_level_ = std::clamp(chunk_af / 0.5f, 0.0f, 1.0f);
 
         // Other signals inside the listening window stay fresh. Hits within
         // the tuned channel's own bandwidth are its sidebands, not neighbours.
@@ -739,6 +801,7 @@ void ScannerPage::fillSnapshot(ScannerSnapshot& snap) {
     const bool have_band = shown >= 0 && shown < static_cast<int>(bands_.size());
     snap.band = have_band ? bands_[shown].name : std::string();
     snap.mode = bandMode(shown);
+    snap.fine_hz = fine_hz_.load();
     if (worker_all_ && !bands_.empty()) {
         // The signal list spans every preset in the rotation.
         snap.start_hz = bands_.front().start_hz;
@@ -963,6 +1026,17 @@ bool ScannerPage::handleKey(AppKeyCode key) {
             return true;
         case APPKEY_LEFT:
         case APPKEY_RIGHT: {
+            const Mode cur = tuned ? bandMode(tuned_band_)
+                                   : static_cast<Mode>(mode_.load());
+            if (tuned && scanner::isSsb(cur)) {
+                const int f = std::clamp(fine_hz_.load() +
+                                             (key == APPKEY_LEFT ? -100 : 100),
+                                         -1000, 1000);
+                fine_hz_ = f;
+                std::snprintf(buf, sizeof(buf), "FINE %+d HZ", f);
+                showToast(buf);
+                return true;
+            }
             const float step = key == APPKEY_LEFT ? -1.0f : 1.0f;
             const float thr = std::clamp(threshold_db_.load() + step, 3.0f, 40.0f);
             threshold_db_ = thr;
@@ -988,6 +1062,20 @@ bool ScannerPage::handleKey(AppKeyCode key) {
             req_clear_lockouts_ = true;
             showToast("LOCKOUTS CLEARED");
             return true;
+        case APPKEY_BW: {
+            const Mode cur = tuned ? bandMode(tuned_band_)
+                                   : static_cast<Mode>(mode_.load());
+            if (!scanner::isSsb(cur)) {
+                showToast("SSB ONLY");
+                return true;
+            }
+            const int bw = (ssb_bw_.load() + 1) % 3;
+            ssb_bw_ = bw;
+            std::snprintf(buf, sizeof(buf), "SSB BW %u HZ", kSsbBandwidths[bw]);
+            showToast(buf);
+            markDirty();
+            return true;
+        }
         case APPKEY_D: {
             if (all_mode_) {
                 showToast("ALL: MODE SET PER PRESET");

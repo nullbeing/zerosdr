@@ -1,6 +1,7 @@
 #ifndef SCANNER_PAGE_H
 #define SCANNER_PAGE_H
 
+#include "audio_demodulator.h"
 #include "audio_output.h"
 #include "core/ipage.h"
 #include "fft_processor.h"
@@ -49,6 +50,7 @@ private:
     // While listening, the LO sits this far below the signal so the RTL-SDR
     // DC spike stays outside the channel.
     static constexpr double kListenOffsetHz = 200000.0;
+    static const uint32_t kSsbBandwidths[3];
 
     struct Preset {
         const char* name;
@@ -177,6 +179,17 @@ private:
     int tuned_band_ = 0;      // band of tuned_hz_ (mutex_)
     std::vector<uint8_t> listen_iq_;
     std::vector<int16_t> listen_pcm_;
+
+    // Shared SDR demodulator for the SSB modes (the channelizer feeds it
+    // 64 kS/s complex samples).
+    AudioDemodulator ssb_demod_{scanner::Channelizer::kChannelRate, 48000};
+    std::vector<std::complex<float>> ssb_iq_;
+    std::atomic<int> ssb_bw_{1};       // index into kSsbBandwidths
+    std::atomic<int> fine_hz_{0};      // SSB fine tuning offset
+    double applied_offset_ = -1.0;
+    int ssb_bw_applied_ = -1;
+    int ssb_mode_applied_ = -1;
+    bool ssb_inited_ = false;
 
     std::chrono::steady_clock::time_point epoch_;
 

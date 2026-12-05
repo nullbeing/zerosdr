@@ -61,6 +61,21 @@ void AudioDemodulator::setSquelch(float threshold) {
     squelch_close_threshold_ = squelch_threshold * 0.7f;
 }
 
+void AudioDemodulator::resetStreamingState() {
+    fm_has_prev_ = false;
+    resamp_pos_ = 0.0;
+    resamp_last_ = 0.0f;
+    dc_prev_in_ = 0.0f;
+    dc_prev_out_ = 0.0f;
+    agc_gain = 1.0f;
+    std::memset(lpf_state_, 0, sizeof(lpf_state_));
+    std::memset(ssb_i_state_, 0, sizeof(ssb_i_state_));
+    std::memset(ssb_q_state_, 0, sizeof(ssb_q_state_));
+    ssb_phase_ = 0.0;
+    audio_buffer_.clear();
+    iq_buffer_.clear();
+}
+
 void AudioDemodulator::setSampleRate(uint32_t rate) {
     if (rate == 0 || rate == sdr_sample_rate) {
         return;
@@ -125,6 +140,21 @@ void AudioDemodulator::demodulate(const std::vector<uint8_t>& iq_samples,
         return;
     }
 
+    processBuffer(audio_out);
+}
+
+void AudioDemodulator::processBaseband(
+    const std::vector<std::complex<float>>& iq,
+    std::vector<int16_t>& audio_out) {
+    if (iq.empty()) {
+        audio_out.clear();
+        return;
+    }
+    iq_buffer_ = iq;
+    processBuffer(audio_out);
+}
+
+void AudioDemodulator::processBuffer(std::vector<int16_t>& audio_out) {
     // Demodulate based on mode (writes into pre-allocated audio_buffer_)
     switch (current_mode) {
         case MODE_FM:

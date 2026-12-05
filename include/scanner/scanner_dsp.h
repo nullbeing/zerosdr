@@ -12,8 +12,9 @@
 
 namespace scanner {
 
-enum class Mode { AM = 0, NFM = 1 };
-constexpr int kModeCount = 2;
+enum class Mode { AM = 0, NFM = 1, USB = 2, LSB = 3 };
+constexpr int kModeCount = 4;
+inline bool isSsb(Mode mode) { return mode == Mode::USB || mode == Mode::LSB; }
 const char* modeName(Mode mode);
 
 // FFTProcessor reports 20*log10(|X|^2). Convert one bin to linear power.
@@ -98,6 +99,11 @@ public:
     // first). Returns the channel power after filtering, in dB.
     float process(const uint8_t* iq, size_t bytes, std::vector<int16_t>& pcm);
 
+    // Channelize only: shift, decimate and filter the signal at `offset_hz`
+    // into 64 kS/s complex samples (for the shared SSB demodulator).
+    float channelize(const uint8_t* iq, size_t bytes,
+                     std::vector<std::complex<float>>& out);
+
     // RMS of the last chunk of audio (0..1), before the output clamp.
     float audioRms() const { return audio_rms_; }
 
@@ -126,6 +132,7 @@ private:
 
     std::vector<std::complex<float>> baseband_;
     std::vector<float> audio64_;
+    std::vector<std::complex<float>> chan_out_;
 };
 
 // A signal the scanner has heard.

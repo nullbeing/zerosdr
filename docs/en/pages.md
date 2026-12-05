@@ -499,8 +499,9 @@ as possible.
   and a frequency tag. The tuned one is filled in, with RF (SNR) and AF
   (audio) meters; the others show their SNR and how long they have been on
   or how long ago they were last heard.
-- `OSC` shows the demodulated audio of the tuned signal next to its
-  frequency, ID, SNR and duration. While sweeping it shows the sweep position.
+- The big frequency and the `OSC` audio scope sit at the top; a sweep strip
+  below them shows `SWEEP n%`, `NEXT IN n.ns` or `HOLD SNR.. n.ns` with a
+  progress bar. The list of signals is in the middle.
 - The bottom strip shows range, preset, gain, threshold, hang time, noise
   floor and the number of lockouts.
 
@@ -515,10 +516,11 @@ The listening window also keeps neighbouring signals in the list up to date.
 | `Space` | Hold the tuned frequency / resume scanning |
 | `Enter` | Skip this transmission (ignored for 15 s) |
 | `↑` / `↓` | Pick a signal from the list and hold it |
-| `←` / `→` | Threshold −/+ 1 dB (3–40 dB above the noise floor) |
+| `←` / `→` | Threshold −/+ 1 dB; with USB/LSB, fine tune −/+ 100 Hz |
 | `L` | Lock out the tuned frequency (or restore it) |
 | `Backspace` | Clear all lockouts |
-| `D` | Mode AM / NFM |
+| `D` | Mode AM / NFM / USB / LSB |
+| `Fn+B` | USB/LSB bandwidth (2.4 / 2.7 / 3.0 kHz) |
 | `G` | Gain: AUTO, then roughly 10/20/30/40/50 dB |
 | `T` | Hang time 0.5 / 1 / 2 / 3 / 5 / 10 s |
 | `M` | Mute |
@@ -531,7 +533,8 @@ The listening window also keeps neighbouring signals in the list up to date.
   step, and parks on whatever it finds. The bottom strip shows
   `ALL n PRESETS` and the preset currently being swept or listened to.
 - The built-in presets: AIR 118–137 AM, MARINE, 2M HAM, 70CM HAM, PMR446,
-  FRS/GMRS, NOAA WX.
+  FRS/GMRS, NOAA WX, 80M LSB, 40M LSB, 20M USB and 2M SSB. The RTL-SDR Blog
+  V4 can tune the HF presets directly.
 - Your own presets (`USER 1`, `USER 2`, ...). `Backspace` twice on the
   PRESET line deletes the one shown.
 - **+ ADD NEW**: fill in START/STOP, MODE and STEP below, then `Enter` saves
@@ -539,7 +542,8 @@ The listening window also keeps neighbouring signals in the list up to date.
   saved; a range identical to an existing preset is refused.
 
 `↑`/`↓` move between PRESET, START, STOP, MODE and STEP. START/STOP take
-digits and `.`; MODE (AM/NFM) and STEP (2.5–25 kHz) change with `←`/`→`.
+digits and `.`; MODE (AM/NFM/USB/LSB) and STEP (1–25 kHz) change with
+`←`/`→`.
 Editing a preset's values without + ADD NEW scans them as a one-off custom
 range. `Enter` starts scanning, `Esc` leaves without changes. In ALL mode `D`
 does nothing, since each preset brings its own mode. Everything, including
@@ -557,6 +561,11 @@ Notes:
   (a direct-conversion artefact) are dropped.
 - Steady carriers on multiples of the dongle's 28.8 MHz crystal (144.000,
   432.000 MHz, ...) are generated inside the RTL-SDR and are ignored.
+- USB/LSB reuse the SDR page's Weaver demodulator: the channelizer feeds it
+  64 kS/s complex samples, so there is only one SSB implementation. In SSB
+  the scanner still parks on carriers, but voice is best found in a known
+  band (7.050–7.070, 14.2–14.3) with the raster at 1 kHz; `←`/`→` shifts the
+  demodulator in 100 Hz steps after locking (`F+200` in the readout).
 - While listening, the dongle is tuned 200 kHz below the signal and the
   channel is filtered and demodulated in software, so neighbouring channels
   and the DC spike do not leak into the audio.

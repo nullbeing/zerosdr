@@ -417,9 +417,15 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     const int mw = textWidth(mode) + 4;
     fb_.drawRect(3, 12, mw, 10, kMid);
     text(5, 13, mode, kAmber);
+    int info_x = 3 + mw + 6;
     if (!sweeping && snap.tuned_id) {
         std::snprintf(buf, sizeof(buf), "SIG %u", snap.tuned_id);
-        text(3 + mw + 6, 13, buf, kAmber);
+        text(info_x, 13, buf, kAmber);
+        info_x += textWidth(buf) + 8;
+    }
+    if (!sweeping && snap.fine_hz != 0) {
+        std::snprintf(buf, sizeof(buf), "F%+d", snap.fine_hz);
+        text(info_x, 13, buf, kMid);
     }
 
     // Audio scope on the top right.
@@ -574,10 +580,10 @@ void ScannerView::drawHelp() {
         {"SPACE", "HOLD / RESUME SCAN"},
         {"ENTER", "SKIP THIS SIGNAL"},
         {"UP/DOWN", "PICK SIGNAL (HOLDS IT)"},
-        {"LEFT/RIGHT", "THRESHOLD -/+ 1 DB"},
+        {"LEFT/RIGHT", "THRESHOLD / SSB FINE"},
         {"L", "LOCK OUT / RESTORE FREQ"},
         {"BACKSPACE", "CLEAR ALL LOCKOUTS"},
-        {"D", "MODE AM / NFM"},
+        {"D / FN+B", "MODE / SSB BANDWIDTH"},
         {"G", "GAIN AUTO / MANUAL STEPS"},
         {"T", "HANG TIME BEFORE MOVING ON"},
         {"M", "MUTE"},

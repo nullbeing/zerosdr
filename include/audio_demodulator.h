@@ -22,6 +22,14 @@ public:
     void demodulate(const std::vector<uint8_t>& iq_samples,
                     std::vector<int16_t>& audio_out);
 
+    // Demodulate an already channelized complex stream (used by the Scanner
+    // page for the shared SSB path). Squelch and IQ conversion are skipped.
+    void processBaseband(const std::vector<std::complex<float>>& iq,
+                         std::vector<int16_t>& audio_out);
+
+    // Drop the streaming filter/NCO/AGC state (after a retune).
+    void resetStreamingState();
+
     void setMode(DemodMode mode) { current_mode = mode; }
     DemodMode getMode() const { return current_mode; }
 
@@ -102,6 +110,8 @@ private:
     // Returns the mean signal power (for squelch)
     float iqToComplexWithPower(const std::vector<uint8_t>& iq_samples,
                                std::vector<std::complex<float>>& complex_out);
+
+    void processBuffer(std::vector<int16_t>& audio_out);
 
     // FM demodulation (phase discriminator)
     void demodulateFM(const std::vector<std::complex<float>>& iq,
