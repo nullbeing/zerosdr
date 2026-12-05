@@ -1,4 +1,6 @@
 #include "pages/spectrum_page.h"
+
+#include "ui/ui_theme.h"
 #include "app_config.h"
 #include "system_volume.h"
 
@@ -13,6 +15,27 @@
 #include <unistd.h>
 
 namespace {
+
+constexpr uint16_t kPaper = 0xFD80;
+constexpr uint16_t kInk = 0x28C0;
+constexpr uint16_t kDimBrown = 0x7A80;
+constexpr uint16_t kGridBrown = 0xC420;
+constexpr uint16_t kOrange = 0xA200;
+constexpr uint16_t kPanelAmber = 0xE4C0;
+
+uint16_t mixPaperInk(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int pr = ((kPaper >> 11) & 0x1F) << 3;
+    const int pg = ((kPaper >> 5) & 0x3F) << 2;
+    const int pb = (kPaper & 0x1F) << 3;
+    const int ir = ((kInk >> 11) & 0x1F) << 3;
+    const int ig = ((kInk >> 5) & 0x3F) << 2;
+    const int ib = (kInk & 0x1F) << 3;
+    const int r = static_cast<int>(pr + (ir - pr) * t);
+    const int g = static_cast<int>(pg + (ig - pg) * t);
+    const int b = static_cast<int>(pb + (ib - pb) * t);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
 
 constexpr float kRenderInterval = 1.0f / 15.0f;
 constexpr int kSettleUs = 15000;
@@ -605,6 +628,10 @@ std::string SpectrumPage::formatMhz(uint32_t hz, int decimals) const {
 }
 
 uint16_t SpectrumPage::heatColor(float t) const {
+    if (ui::retro()) {
+        // Thermal paper: weak bins stay close to the sheet, peaks burn in.
+        return mixPaperInk(std::pow(std::clamp(t, 0.0f, 1.0f), 1.25f));
+    }
     const WfTheme& theme = kWfThemes[theme_index_];
     t = std::clamp(t, 0.0f, 1.0f);
     for (size_t i = 1; i < 8; ++i) {
@@ -620,7 +647,7 @@ uint16_t SpectrumPage::heatColor(float t) const {
 }
 
 void SpectrumPage::drawDisplay() {
-    fb_.clear(COLOR_BG_DARK);
+    fb_.clear(ui::retro() ? kPaper : COLOR_BG_DARK);
     drawSpectrum();
     drawAxis();
     drawWaterfall();
@@ -651,24 +678,6 @@ void SpectrumPage::drawRoundedPanel(int x, int y, int w, int h, int radius,
 }
 
 void SpectrumPage::drawHelpOverlay() {
-    // Dim the page, then lay a translucent rounded panel on top.
-    for (int y = 0; y < 170; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            fb_.blendPixel(x, y, COLOR_BLACK, 0.45f);
-        }
-    }
-
-    const int panel_w = 252;
-    const int panel_h = 158;
-    const int radius = 9;
-    const int px = (kWidth - panel_w) / 2;
-    const int py = (170 - panel_h) / 2;
-    drawRoundedPanel(px, py, panel_w, panel_h, radius, COLOR_DIALOG_BG, 0.85f);
-
-    const char* title = "SPECTRUM HELP";
-    const int title_w = static_cast<int>(std::strlen(title)) * 7;
-    ui_.drawText(px + (panel_w - title_w) / 2, py + 8, title, COLOR_YELLOW);
-
     static const char* const keys[] = {
         "LEFT/RIGHT", "UP/DN +/-", "ENTER",  "P",     "M",
         "L",          "SPACE",     "R",      "TAB",   "FN+D/S",
@@ -682,10 +691,44 @@ void SpectrumPage::drawHelpOverlay() {
         "CLOSE",
     };
 
+    constexpr int panel_w = 252;
+    constexpr int panel_h = 158;
+    const int px = (kWidth - panel_w) / 2;
+    const int py = (170 - panel_h) / 2;
+
+    if (ui::retro()) {
+        fb_.fillRect(0, 0, kWidth, 170, kPaper);
+        fb_.drawRect(px, py, panel_w, panel_h, kGridBrown);
+        fb_.fillRect(px, py, panel_w, 16, kInk);
+        const char* title = "SPECTRUM HELP";
+        const int title_w = static_cast<int>(std::strlen(title)) * 7;
+        ui_.drawText(px + (panel_w - title_w) / 2, py + 4, title, kPaper);
+        const int row_y = py + 24;
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+            const int y = row_y + static_cast<int>(i) * 9;
+            ui_.drawText(px + 12, y, keys[i], kInk);
+            ui_.drawText(px + 100, y, actions[i], kDimBrown);
+        }
+        return;
+    }
+
+    // Dim the page, then lay a translucent rounded panel on top.
+    for (int y = 0; y < 170; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            fb_.blendPixel(x, y, COLOR_BLACK, 0.45f);
+        }
+    }
+
+    const int radius = 9;
+    drawRoundedPanel(px, py, panel_w, panel_h, radius, COLOR_DIALOG_BG, 0.85f);
+
+    const char* title = "SPECTRUM HELP";
+    const int title_w = static_cast<int>(std::strlen(title)) * 7;
+    ui_.drawText(px + (panel_w - title_w) / 2, py + 8, title, COLOR_YELLOW);
+
     const int row_y = py + 22;
-    const int row_step = 9;
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
-        const int y = row_y + static_cast<int>(i) * row_step;
+        const int y = row_y + static_cast<int>(i) * 9;
         ui_.drawText(px + 16, y, keys[i], COLOR_YELLOW);
         ui_.drawText(px + 100, y, actions[i], COLOR_TEXT_BRIGHT);
     }
@@ -824,8 +867,8 @@ void SpectrumPage::drawSpectrum() {
     for (int i = 1; i <= 3; ++i) {
         const int y = (i * kSpectrumH) / 4;
         for (int x = 0; x < kWidth; x += 4) {
-            fb_.drawPixel(x, y, COLOR_GRID);
-            fb_.drawPixel(x + 1, y, COLOR_GRID);
+            fb_.drawPixel(x, y, ui::retro() ? kGridBrown : COLOR_GRID);
+            fb_.drawPixel(x + 1, y, ui::retro() ? kGridBrown : COLOR_GRID);
         }
     }
 
@@ -847,8 +890,10 @@ void SpectrumPage::drawSpectrum() {
         }
     };
 
-    if (hold_active) draw_curve(hold_smoothed, COLOR_RED);
-    draw_curve(row_db_, 0xFFE0);
+    if (hold_active) {
+        draw_curve(hold_smoothed, ui::retro() ? kOrange : COLOR_RED);
+    }
+    draw_curve(row_db_, ui::retro() ? kInk : 0xFFE0);
     drawPeakLabels();
 }
 
@@ -950,19 +995,24 @@ void SpectrumPage::drawPeakLabels() {
         int ly = peak.y - 11;
         if (ly < 1) ly = 1;
 
-        fb_.fillRect(lx - 1, ly - 1, label_w + 2, 10, 0x0000);
-        ui_.drawText(lx, ly, label.c_str(), 0xFFE0);
+        fb_.fillRect(lx - 1, ly - 1, label_w + 2, 10,
+                     ui::retro() ? kInk : 0x0000);
+        ui_.drawText(lx, ly, label.c_str(),
+                     ui::retro() ? kPaper : 0xFFE0);
         for (int y = ly + 10; y < peak.y - 1; ++y) {
-            fb_.drawPixel(peak.x, y, 0x8410);
+            fb_.drawPixel(peak.x, y, ui::retro() ? kDimBrown : 0x8410);
         }
-        fb_.fillRect(peak.x, peak.y, 1, 2, 0xFFFF);
+        fb_.fillRect(peak.x, peak.y, 1, 2,
+                     ui::retro() ? kInk : 0xFFFF);
         ++drawn;
     }
 }
 
 void SpectrumPage::drawAxis() {
-    fb_.fillRect(0, kAxisY, kWidth, kAxisH, 0x0841);
-    fb_.fillRect(0, kAxisY, kWidth, 1, COLOR_GRID);
+    fb_.fillRect(0, kAxisY, kWidth, kAxisH,
+                 ui::retro() ? kPanelAmber : 0x0841);
+    fb_.fillRect(0, kAxisY, kWidth, 1,
+                 ui::retro() ? kGridBrown : COLOR_GRID);
 
     const double range = static_cast<double>(stop_hz_ - start_hz_);
     const double bin_hz = range / std::max<size_t>(1, total_bins_);
@@ -975,7 +1025,7 @@ void SpectrumPage::drawAxis() {
     static const int fractions[5] = {0, 1, 2, 3, 4};
     for (int i = 0; i < 5; ++i) {
         const int x = (fractions[i] * (kWidth - 1)) / 4;
-        fb_.drawPixel(x, kAxisY, COLOR_GRID);
+        fb_.drawPixel(x, kAxisY, ui::retro() ? kGridBrown : COLOR_GRID);
         // Only label the left, center and right ticks so the wide 6x8
         // labels cannot overlap each other.
         if (i != 0 && i != 2 && i != 4) continue;
@@ -987,7 +1037,8 @@ void SpectrumPage::drawAxis() {
         const int label_w = static_cast<int>(label.size()) * 7;
         if (label_x + label_w > kWidth - 1) label_x = kWidth - 1 - label_w;
         if (label_x < 0) label_x = 0;
-        ui_.drawText(label_x, kAxisY + 3, label.c_str(), COLOR_TEXT_DIM);
+        ui_.drawText(label_x, kAxisY + 3, label.c_str(),
+                     ui::retro() ? kDimBrown : COLOR_TEXT_DIM);
     }
 }
 
@@ -1026,11 +1077,15 @@ void SpectrumPage::onVolumeChanged(int percent) {
 }
 
 void SpectrumPage::drawStatusBar() {
-    // 70% transparent (alpha 0.3) so the page/waterfall behind the bar shows
-    // through instead of a solid strip.
-    for (int y = kStatusY; y < 170; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            fb_.blendPixel(x, y, COLOR_STATUSBAR, 0.3f);
+    if (ui::retro()) {
+        fb_.fillRect(0, kStatusY, kWidth, 170 - kStatusY, kInk);
+    } else {
+        // 70% transparent (alpha 0.3) so the page/waterfall behind the bar
+        // shows through instead of a solid strip.
+        for (int y = kStatusY; y < 170; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                fb_.blendPixel(x, y, COLOR_STATUSBAR, 0.3f);
+            }
         }
     }
 
@@ -1049,62 +1104,81 @@ void SpectrumPage::drawStatusBar() {
         start_hz_ + static_cast<uint32_t>((view_start_ + view_bins_) * bin_hz);
     const std::string left = formatMhz(visible_start, decimals) + "-" +
                              formatMhz(visible_end, decimals);
-    ui_.drawText(2, kStatusY + 3, left.c_str(), COLOR_TEXT_BRIGHT);
+    ui_.drawText(2, kStatusY + 3, left.c_str(),
+                 ui::retro() ? kPaper : COLOR_TEXT_BRIGHT);
 
     if (smooth_display_) {
-        ui_.drawText(120, kStatusY + 3, "SM", COLOR_YELLOW);
+        ui_.drawText(120, kStatusY + 3, "SM",
+                     ui::retro() ? kPaper : COLOR_YELLOW);
     }
 
     if (!toast_.empty() &&
         std::chrono::steady_clock::now() < toast_until_) {
-        ui_.drawText(178, kStatusY + 3, toast_.c_str(), COLOR_YELLOW);
+        ui_.drawText(178, kStatusY + 3, toast_.c_str(),
+                     ui::retro() ? kPaper : COLOR_YELLOW);
     } else {
         char span_buf[24];
         std::snprintf(span_buf, sizeof(span_buf), "SPAN %.2fM",
                       view_span / 1e6);
-        ui_.drawText(178, kStatusY + 3, span_buf, COLOR_TEXT_DIM);
+        ui_.drawText(178, kStatusY + 3, span_buf,
+                     ui::retro() ? kPanelAmber : COLOR_TEXT_DIM);
     }
 
     if (max_hold_active_) {
-        ui_.drawText(150, kStatusY + 3, "MAX", COLOR_RED);
+        ui_.drawText(150, kStatusY + 3, "MAX",
+                     ui::retro() ? 0xF800 : COLOR_RED);
     }
 
     char progress[16];
     std::snprintf(progress, sizeof(progress), "%3d%%", sweep_progress_.load());
-    ui_.drawText(kWidth - 2 - 4 * 7, kStatusY + 3, progress, COLOR_YELLOW);
+    ui_.drawText(kWidth - 2 - 4 * 7, kStatusY + 3, progress,
+                 ui::retro() ? kPaper : COLOR_YELLOW);
 }
 
 void SpectrumPage::drawEditor() {
-    fb_.clear(COLOR_BG_DARK);
-    fb_.drawRect(1, 1, kWidth - 2, 168, COLOR_TEXT_DIM);
+    const bool retro = ui::retro();
+    const uint16_t bg = retro ? kPaper : COLOR_BG_DARK;
+    const uint16_t fg = retro ? kInk : COLOR_TEXT_BRIGHT;
+    const uint16_t dim = retro ? kDimBrown : COLOR_TEXT_DIM;
+    const uint16_t sel_bg = retro ? kInk : COLOR_SELECTED;
+    const uint16_t sel_fg = retro ? kPaper : COLOR_WHITE;
+
+    fb_.clear(bg);
+    fb_.drawRect(1, 1, kWidth - 2, 168,
+                 retro ? kGridBrown : COLOR_TEXT_DIM);
 
     const char* title = "CUSTOM RANGE (MHz)";
     const int title_w = static_cast<int>(std::strlen(title)) * 7;
-    ui_.drawText((kWidth - title_w) / 2, 14, title, COLOR_YELLOW);
+    if (retro) {
+        fb_.fillRect(0, 0, kWidth, 24, kInk);
+        ui_.drawText((kWidth - title_w) / 2, 4, title, kPaper);
+    } else {
+        ui_.drawText((kWidth - title_w) / 2, 14, title, COLOR_YELLOW);
+    }
 
     auto draw_row = [&](int y, const char* label, const std::string& value,
                         bool active, bool show_mhz) {
         if (active) {
-            fb_.fillRect(12, y - 4, kWidth - 24, 16, COLOR_SELECTED);
-            ui_.drawText(16, y, ">", COLOR_YELLOW);
+            fb_.fillRect(12, y - 4, kWidth - 24, 16, sel_bg);
+            ui_.drawText(16, y, ">", sel_fg);
         }
-        ui_.drawText(28, y, label, active ? COLOR_WHITE : COLOR_TEXT_BRIGHT);
-        ui_.drawText(100, y, value.c_str(),
-                     active ? COLOR_WHITE : COLOR_TEXT_BRIGHT);
+        ui_.drawText(28, y, label, active ? sel_fg : fg);
+        ui_.drawText(100, y, value.c_str(), active ? sel_fg : fg);
         if (show_mhz) {
             ui_.drawText(100 + static_cast<int>(value.size()) * 7 + 6, y, "MHz",
-                         COLOR_TEXT_DIM);
+                         active ? sel_fg : dim);
         }
     };
 
     draw_row(52, "START", edit_start_, !edit_stop_field_, true);
     draw_row(84, "STOP", edit_stop_, edit_stop_field_, true);
 
-    ui_.drawText(12, 112, "DIGITS .  BACKSPACE", COLOR_TEXT_DIM);
-    ui_.drawText(12, 124, "UP/DOWN FIELD   ENTER NEXT / START", COLOR_TEXT_DIM);
+    ui_.drawText(12, 112, "DIGITS .  BACKSPACE", dim);
+    ui_.drawText(12, 124, "UP/DOWN FIELD   ENTER NEXT / START", dim);
 
     if (!edit_error_.empty()) {
-        ui_.drawText(12, 142, edit_error_.c_str(), COLOR_RED);
+        ui_.drawText(12, 142, edit_error_.c_str(),
+                     retro ? 0xA000 : COLOR_RED);
     }
 
     fb_.update();
