@@ -1,5 +1,7 @@
 #include "ui/ui_theme.h"
 
+#include <iostream>
+
 #include "app_config.h"
 #include "framebuffer.h"
 
@@ -32,22 +34,20 @@ void paperInk(Paper paper, int& pr, int& pg, int& pb, int& ir, int& ig,
 }  // namespace
 
 bool retro() {
-    if (g_retro >= 0) return g_retro == 1;
-    bool on = false;
+    // Read every call: the very first page (SDR) can render before any
+    // cache refresh, and a stale false would leave it in the dark palette.
     const auto& data = AppConfig::instance().data();
     const auto it = data.find("ui");
     if (it != data.end() && it->is_object()) {
         const auto theme = it->find("theme");
-        if (theme != it->end() && theme->is_string() &&
-            theme->get<std::string>() == "retro") {
-            on = true;
+        if (theme != it->end() && theme->is_string()) {
+            return theme->get<std::string>() == "retro";
         }
     }
-    g_retro = on ? 1 : 0;
-    return on;
+    return false;
 }
 
-void refreshTheme() { g_retro = -1; }
+void refreshTheme() {}
 
 bool loadRetroText(TtfText& font, int pixel_size) {
     static const char* const kCandidates[] = {

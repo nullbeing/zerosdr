@@ -1,4 +1,6 @@
 #include "ui/sdr_ui_renderer.h"
+
+#include "ui/ui_theme.h"
 #include "font.h"
 #include <algorithm>
 #include <cstdio>
@@ -6,6 +8,27 @@
 #include <cstring>
 
 namespace {
+
+constexpr uint16_t kPaper = 0xFD80;
+constexpr uint16_t kInk = 0x28C0;
+constexpr uint16_t kDimBrown = 0x7A80;
+constexpr uint16_t kGridBrown = 0xC420;
+constexpr uint16_t kOrange = 0xA200;
+constexpr uint16_t kPanelAmber = 0xE4C0;
+
+uint16_t mixPaperInk(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int pr = ((kPaper >> 11) & 0x1F) << 3;
+    const int pg = ((kPaper >> 5) & 0x3F) << 2;
+    const int pb = (kPaper & 0x1F) << 3;
+    const int ir = ((kInk >> 11) & 0x1F) << 3;
+    const int ig = ((kInk >> 5) & 0x3F) << 2;
+    const int ib = (kInk & 0x1F) << 3;
+    const int r = static_cast<int>(pr + (ir - pr) * t);
+    const int g = static_cast<int>(pg + (ig - pg) * t);
+    const int b = static_cast<int>(pb + (ib - pb) * t);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
 
 // Spectrum fill gradient plus a five-stop waterfall ramp (0, 0.25, 0.5,
 // 0.75, 1.0).
@@ -285,8 +308,10 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
     for (int i = 1; i <= 3; i++) {
         int grid_y = y + (i * h) / 4;
         for (int gx = x; gx < x + w; gx += 4) {
-            fb_.drawPixel(gx,     grid_y, COLOR_GRID);
-            fb_.drawPixel(gx + 1, grid_y, COLOR_GRID);
+            fb_.drawPixel(gx, grid_y,
+                          ui::retro() ? kGridBrown : COLOR_GRID);
+            fb_.drawPixel(gx + 1, grid_y,
+                          ui::retro() ? kGridBrown : COLOR_GRID);
         }
     }
 
@@ -310,12 +335,14 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
             float fill_ratio = (float)(y + h - 1 - fy) / (float)(y + h - 1 - py + 1);
             uint16_t color;
 
-            color = (fill_ratio < 0.5f) ? theme.spectrum_dark
-                                        : theme.spectrum_mid;
-
-            // Top edge uses the brightest tone of the theme.
-            if (fy == py) {
-                color = theme.spectrum_light;
+            if (ui::retro()) {
+                color = (fill_ratio < 0.5f) ? mixPaperInk(0.10f)
+                                            : mixPaperInk(0.22f);
+                if (fy == py) color = kInk;
+            } else {
+                color = (fill_ratio < 0.5f) ? theme.spectrum_dark
+                                            : theme.spectrum_mid;
+                if (fy == py) color = theme.spectrum_light;
             }
 
             fb_.drawPixel(px, fy, color);
@@ -332,7 +359,8 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
     int bw_right = center_x + bw_half_width;
 
     // Draw bandwidth indicator as semi-transparent shaded region
-    uint16_t shade_color = 0x2945;  // Dark blue-gray for shading
+    uint16_t shade_color =
+        ui::retro() ? mixPaperInk(0.16f) : 0x2945;
     for (int bx = bw_left; bx <= bw_right; bx++) {
         if (bx >= x && bx < x + w) {
             // Draw vertical shading lines (every other pixel for transparency effect)
@@ -344,14 +372,14 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
 
     // Draw center frequency indicator (red vertical line)
     for (int cy = y; cy < y + h; cy++) {
-        fb_.drawPixel(center_x, cy, COLOR_RED);
+        fb_.drawPixel(center_x, cy, ui::retro() ? kOrange : COLOR_RED);
     }
 }
 
 void SDRUIRenderer::drawFreqAxis(uint32_t center_freq, uint32_t span, int y, int h) {
     // Clear axis area completely first
-    fb_.fillRect(0, y, 320, h, COLOR_BG_DARK);
-    fb_.fillRect(0, y, 320, h, 0x0841);  // deep blue-grey
+    fb_.fillRect(0, y, 320, h,
+                 ui::retro() ? kPanelAmber : 0x0841);
 
     // Five ticks: left edge, 1/4, center, 3/4, right edge.
     uint32_t freqs[5] = {
@@ -526,12 +554,15 @@ void SDRUIRenderer::drawDbScale(int x, int y, int h, float db_min, float db_max)
         float db = db_max - (i * range / 3);
         int label_y = y + (i * h) / 3;
         snprintf(buf, sizeof(buf), "%+.0f", db);
-        drawText(x, label_y, buf, COLOR_TEXT_DIM);
+        drawText(x, label_y, buf, ui::retro() ? kDimBrown : COLOR_TEXT_DIM);
     }
 }
 
 uint16_t SDRUIRenderer::magnitudeToColor(float norm) const {
     norm = std::clamp(norm, 0.0f, 1.0f);
+    if (ui::retro()) {
+        return mixPaperInk(std::pow(norm, 1.25f));
+    }
     const Theme& theme = kThemes[theme_index_];
     constexpr int kStops = 8;
 
@@ -825,11 +856,19 @@ void SDRUIRenderer::renderKeyHelp() {
     constexpr int left_rows = sizeof(left) / sizeof(left[0]);
     constexpr int right_rows = sizeof(right) / sizeof(right[0]);
 
-    fb_.fillRect(0, 0, 320, 170, COLOR_BLACK);
-    fb_.drawRect(1, 1, 318, 168, COLOR_TEXT_DIM);
-    drawText(6, 5, "KEY HELP", COLOR_YELLOW);
-    drawText(68, 5, "H close   ", COLOR_TEXT_DIM);
-    drawText(128, 5, "> settings", COLOR_YELLOW);
+    const bool retro = ui::retro();
+    fb_.fillRect(0, 0, 320, 170, retro ? kPaper : COLOR_BLACK);
+    fb_.drawRect(1, 1, 318, 168, retro ? kGridBrown : COLOR_TEXT_DIM);
+    if (retro) {
+        fb_.fillRect(0, 0, 320, 18, kInk);
+        drawText(6, 1, "KEY HELP", kPaper);
+        drawText(68, 1, "H close   ", kPanelAmber);
+        drawText(128, 1, "> settings", kPaper);
+    } else {
+        drawText(6, 5, "KEY HELP", COLOR_YELLOW);
+        drawText(68, 5, "H close   ", COLOR_TEXT_DIM);
+        drawText(128, 5, "> settings", COLOR_YELLOW);
+    }
 
     constexpr int left_x = 6;
     constexpr int right_x = 168;
@@ -841,10 +880,12 @@ void SDRUIRenderer::renderKeyHelp() {
         for (int i = 0; i < rows; ++i) {
             const int y = row_y + i * row_step;
             if (entries[i].key == nullptr) {
-                drawText(x, y, entries[i].action, COLOR_SPECTRUM);
+                drawText(x, y, entries[i].action,
+                         retro ? kOrange : COLOR_SPECTRUM);
             } else {
-                drawText(x, y, entries[i].key, COLOR_YELLOW);
-                drawText(x + action_dx, y, entries[i].action, COLOR_WHITE);
+                drawText(x, y, entries[i].key, retro ? kInk : COLOR_YELLOW);
+                drawText(x + action_dx, y, entries[i].action,
+                         retro ? kDimBrown : COLOR_WHITE);
             }
         }
     };
@@ -871,21 +912,32 @@ void SDRUIRenderer::renderSettings(const SdrSettingsView& view) {
     }
     std::snprintf(values[4], sizeof(values[4]), "OPEN NOW");
 
-    fb_.fillRect(0, 0, 320, 170, COLOR_BLACK);
-    fb_.drawRect(1, 1, 318, 168, COLOR_TEXT_DIM);
-    drawText(6, 5, "SETTINGS", COLOR_YELLOW);
-    drawText(76, 5, "H close   <> keys", COLOR_TEXT_DIM);
+    const bool retro = ui::retro();
+    fb_.fillRect(0, 0, 320, 170, retro ? kPaper : COLOR_BLACK);
+    fb_.drawRect(1, 1, 318, 168, retro ? kGridBrown : COLOR_TEXT_DIM);
+    if (retro) {
+        fb_.fillRect(0, 0, 320, 18, kInk);
+        drawText(6, 1, "SETTINGS", kPaper);
+        drawText(76, 1, "H close   <> keys", kPanelAmber);
+    } else {
+        drawText(6, 5, "SETTINGS", COLOR_YELLOW);
+        drawText(76, 5, "H close   <> keys", COLOR_TEXT_DIM);
+    }
 
     for (int i = 0; i < 5; ++i) {
         const int y = 40 + i * 22;
         if (i == view.selected) {
-            fb_.fillRect(6, y - 6, 308, 18, COLOR_SELECTED);
-            drawText(12, y, ">", COLOR_YELLOW);
+            fb_.fillRect(6, y - 6, 308, 18,
+                         retro ? kInk : COLOR_SELECTED);
+            drawText(12, y, ">", retro ? kPaper : COLOR_YELLOW);
         }
         drawText(24, y, labels[i],
-                 i == view.selected ? COLOR_WHITE : COLOR_TEXT_BRIGHT);
-        drawText(196, y, values[i], COLOR_YELLOW);
+                 retro ? (i == view.selected ? kPaper : kInk)
+                       : (i == view.selected ? COLOR_WHITE
+                                             : COLOR_TEXT_BRIGHT));
+        drawText(196, y, values[i], retro ? kDimBrown : COLOR_YELLOW);
     }
 
-    drawText(6, 150, "UP/DOWN SELECT   ENTER CHANGE", COLOR_TEXT_DIM);
+    drawText(6, 150, "UP/DOWN SELECT   ENTER CHANGE",
+             retro ? kDimBrown : COLOR_TEXT_DIM);
 }
