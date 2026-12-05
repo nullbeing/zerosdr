@@ -898,6 +898,7 @@ void PageManager::drawRetroPageMenu() {
     constexpr uint16_t kGrid = 0xC420;
 
     fb_.fillRect(0, 0, w, h, kPaper);
+    fb_.drawRect(0, 0, w, h, kGrid);
 
     constexpr int kTileH = 46;
     constexpr int kGap = 5;
@@ -946,14 +947,21 @@ void PageManager::drawRetroPageMenu() {
 
         fb_.fillRect(x, y, tile_w, kTileH, selected ? kInk : kPaper);
         fb_.drawRect(x, y, tile_w, kTileH, selected ? kInk : kGrid);
+        // Page icon in the printed line style; inverse on the selected tile.
+        const uint16_t icon_color = selected ? kPaper : kInk;
+        if (entry.radar_shortcut) {
+            drawRadarIcon(x + tile_w / 2, y + 14, icon_color);
+        } else {
+            drawPageIcon(entry.page_index, x + (tile_w - 18) / 2, y + 5,
+                         icon_color);
+        }
 
         char number[8];
         std::snprintf(number, sizeof(number), "%02zu", i + 1);
         if (menu_label_font_.valid()) {
-            menu_label_font_.draw(fb_, x + 4, y + 13, number,
+            const int nw = menu_label_font_.textWidth(number);
+            menu_label_font_.draw(fb_, x + tile_w - nw - 4, y + 12, number,
                                   selected ? kPaper : kDim);
-        } else {
-            drawText6x8(x + 4, y + 5, number, selected ? kPaper : kDim);
         }
 
         const char* label = entry.radar_shortcut
@@ -964,9 +972,9 @@ void PageManager::drawRetroPageMenu() {
                            : static_cast<int>(std::strlen(label)) * 6;
         const uint16_t lc = selected ? kPaper : kInk;
         if (menu_label_font_.valid()) {
-            menu_label_font_.draw(fb_, x + (tile_w - lw) / 2, y + 34, label, lc);
+            menu_label_font_.draw(fb_, x + (tile_w - lw) / 2, y + 36, label, lc);
         } else {
-            drawText6x8(x + (tile_w - lw) / 2, y + 27, label, lc);
+            drawText6x8(x + (tile_w - lw) / 2, y + 29, label, lc);
         }
 
         if (current) {
@@ -977,6 +985,11 @@ void PageManager::drawRetroPageMenu() {
 
     // Header and footer are painted last so scrolling tiles clip against them.
     fb_.fillRect(0, 0, w, 18, kInk);
+    if (menu_label_font_.valid()) {
+        menu_label_font_.draw(fb_, 8, 31, "SELECT A PAGE", kDim);
+    } else {
+        drawText6x8(8, 22, "SELECT A PAGE", kDim);
+    }
     if (menu_title_font_.valid()) {
         menu_title_font_.draw(fb_, 6, 14, "PAGES", kPaper);
         const char* hint = "TAB / ESC";
