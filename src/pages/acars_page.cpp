@@ -264,6 +264,7 @@ void AcarsPage::render() {
                                         ui_.selectedRowHeight());
                 }
             }
+            if (!help_visible_) ui_.drawDetailMap(fb_, &map_bg_);
             fb_.update();
             return;
         }

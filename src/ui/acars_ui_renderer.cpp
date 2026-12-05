@@ -549,22 +549,12 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
         }
     }
 
+    map_row_y_ = -1;
     if (has_map) {
         const int hy = map_head_y - off;
         const int my = map_y - off;
         if (my < content_bottom && my + map_h > content_top) {
             map->request(decoded.latitude, decoded.longitude, 1.0f, 13);
-
-            // Keep the title bar and the footer untouched by the map.
-            std::vector<uint16_t> top(static_cast<size_t>(content_top) * 320);
-            std::vector<uint16_t> bottom(
-                static_cast<size_t>(170 - content_bottom) * 320);
-            std::memcpy(top.data(), fb_.pixels(),
-                        top.size() * sizeof(uint16_t));
-            std::memcpy(bottom.data(),
-                        fb_.pixels() + static_cast<size_t>(content_bottom) * 320,
-                        bottom.size() * sizeof(uint16_t));
-
             if (visible(hy, 9)) {
                 char header[48];
                 std::snprintf(header, sizeof(header), "MAP  %.3f%c  %.3f%c",
@@ -574,16 +564,13 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
                               decoded.longitude >= 0.0 ? 'E' : 'W');
                 drawSmall(2, hy, header, kAccent);
             }
-            map->drawRectLines(fb_, 0, my, 320, map_h, 0.9f, kText);
+            map_row_y_ = my;
+            map_lat_ = decoded.latitude;
+            map_lon_ = decoded.longitude;
             if (!map->hasImage()) {
                 drawSmall(160 - smallWidth("MAP LOADING...") / 2,
                           my + map_h / 2, "MAP LOADING...", kDim);
             }
-            std::memcpy(fb_.pixels(), top.data(),
-                        top.size() * sizeof(uint16_t));
-            std::memcpy(
-                fb_.pixels() + static_cast<size_t>(content_bottom) * 320,
-                bottom.data(), bottom.size() * sizeof(uint16_t));
         }
     }
 
@@ -605,6 +592,27 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
                       max_scroll ? scroll * 100 / max_scroll : 100);
         drawSmall(320 - smallWidth(pct) - 2, 160, pct, kDim);
     }
+}
+
+void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map) {
+    if (map == nullptr || map_row_y_ < 0) return;
+    map->request(map_lat_, map_lon_, 1.0f, 13);
+    if (!map->hasImage()) return;
+
+    constexpr int kTop = 21;
+    constexpr int kBottom = 150;
+    std::vector<uint16_t> top(static_cast<size_t>(kTop) * 320);
+    std::vector<uint16_t> bottom(static_cast<size_t>(170 - kBottom) * 320);
+    std::memcpy(top.data(), fb.pixels(), top.size() * sizeof(uint16_t));
+    std::memcpy(bottom.data(),
+                fb.pixels() + static_cast<size_t>(kBottom) * 320,
+                bottom.size() * sizeof(uint16_t));
+
+    map->drawRectLight(fb, 0, map_row_y_, 320, 100, 0.9f);
+
+    std::memcpy(fb.pixels(), top.data(), top.size() * sizeof(uint16_t));
+    std::memcpy(fb.pixels() + static_cast<size_t>(kBottom) * 320,
+                bottom.data(), bottom.size() * sizeof(uint16_t));
 }
 
 void AcarsUIRenderer::renderHelp() {

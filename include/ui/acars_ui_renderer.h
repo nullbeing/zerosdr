@@ -28,6 +28,9 @@ public:
     int selectedRowY() const { return selected_row_y_; }
     int selectedRowHeight() const { return selected_row_h_; }
 
+    // Draw the detail map as a normal raster patch (after the paper pass).
+    void drawDetailMap(Framebuffer& fb, MapBackground* map);
+
 private:
     void drawChar(int x, int y, char c, uint16_t color);
     void drawText(int x, int y, const char* text, uint16_t color);
@@ -44,6 +47,9 @@ private:
     Framebuffer& fb_;
     int selected_row_y_ = -1;
     int selected_row_h_ = 12;
+    int map_row_y_ = -1;
+    double map_lat_ = 0.0;
+    double map_lon_ = 0.0;
     mutable TtfText title_font_;
     mutable TtfText header_font_;
     mutable int font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro

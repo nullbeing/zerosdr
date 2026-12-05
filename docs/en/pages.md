@@ -246,11 +246,10 @@ ADS-C binary payloads) are left as text.
 
 When a message decodes a position, a full-width **MAP** flows directly below
 the message text, like a web page: `UP`/`DN` scrolls the whole document and a
-thin scrollbar on the right shows the position. The map uses the configured
-tile source (ESRI/Amap/OSM) but is redrawn as monochrome line art in a single
-ink colour (coastlines, roads, label edges) so it fits the paper theme; the
+thin scrollbar on the right shows the position. The map keeps its normal tile
+colours (no line-art filtering) and is drawn over the paper background; the
 first view downloads the patch and shows `MAP LOADING...` until it arrives.
-The map is requested at zoom 13 and drawn 1:1, about 5.8 x 1.8 km around the
+It is requested at zoom 13 and drawn 1:1, about 5.8 x 1.8 km around the
 position, so street names and roads are readable on the 320 px panel.
 
 Frames the ACARS link layer repeats are merged into one row with an `xN`
