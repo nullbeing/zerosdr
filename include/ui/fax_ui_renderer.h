@@ -2,6 +2,7 @@
 #define FAX_UI_RENDERER_H
 
 #include "framebuffer.h"
+#include "ui/ttf_text.h"
 #include "wefax/wefax_decoder.h"
 
 #include <cstdint>
@@ -74,7 +75,10 @@ private:
     void drawWaterfall(int y, int h, const FaxView& view);
     void drawChart(int y, int h, const FaxView& view);
     void drawWait(int y, int h, const FaxView& view);
+    void drawHeader(const FaxView& view);
+    void drawTuning(const FaxView& view);
     void drawStatus(const FaxView& view);
+    void ensureFonts() const;
     void drawPresetList(const FaxView& view);
 
     Framebuffer& fb_;
@@ -89,10 +93,15 @@ private:
     static constexpr uint16_t kCyan = 0x07FF;
     static constexpr uint16_t kRed = 0xF800;
 
+    mutable TtfText header_font_;
+    mutable TtfText big_font_;
+    mutable TtfText label_font_;
+    mutable bool fonts_loaded_ = false;
+
     static constexpr int kSpecH = 44;
     static constexpr int kWfH = 26;
-    static constexpr int kStatusY = 160;
-    static constexpr int kContentBottom = 158;
+    static constexpr int kStatusY = 154;
+    static constexpr int kContentBottom = 152;
 };
 
 #endif  // FAX_UI_RENDERER_H
