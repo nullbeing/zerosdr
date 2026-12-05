@@ -392,7 +392,6 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     std::snprintf(right, sizeof(right), "%s  %.3f", label.c_str(),
                   message.freq_mhz);
     drawTitle(320 - titleWidth(right) - 2, 15, right, kText);
-    fb_.fillRect(0, 19, 320, 1, kGrid);
 
     const std::string meaning = acars::labelDescription(message.label);
     const acars::Decoded decoded = acars::decodeText(message);
@@ -477,40 +476,36 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     // flowing straight after the text like a web page.
     int y = 21;
     const int meaning_y = y;
-    if (!meaning.empty()) y += 9;
+    if (!meaning.empty()) y += 10;
     const int meta_y = y;
-    y += 9;
+    y += 10;
     const int meta3_y = y;
-    y += 9;
-    const int rule1_y = y + 1;
-    y += 4;
+    y += 10;
 
     int head_y = 0;
     int detail_y = 0;
     int route_y = 0;
-    int rule2_y = 0;
     if (has_block) {
         head_y = y;
-        y += 9;
+        y += 10;
         if (!detail.empty()) {
             detail_y = y;
-            y += 9;
+            y += 10;
         }
         if (!route_names.empty()) {
             route_y = y;
-            y += 9;
+            y += 10;
         }
-        rule2_y = y;
-        y += 4;
     }
+    y += 4;
 
     const int text_y = y;
     y += static_cast<int>(lines.size()) * 10;
-    y += 6;
+    y += 8;
 
     int map_head_y = 0;
     int map_y = 0;
-    const int map_h = 100;
+    const int map_h = 118;
     if (has_map) {
         map_head_y = y;
         y += 10;
@@ -537,18 +532,12 @@ void AcarsUIRenderer::renderDetail(const acars::Message& message,
     put(2, meta_y, meta, kDim);
     put(320 - smallWidth(meta2) - 2, meta_y, meta2, kDim);
     put(2, meta3_y, meta3, kDim);
-    if (visible(rule1_y - off, 1)) {
-        fb_.fillRect(0, rule1_y - off, 320, 1, kGrid);
-    }
 
     if (has_block) {
         put(2, head_y, head, kAccent);
         if (!detail.empty()) put(2, detail_y, detail.c_str(), kText);
         if (!route_names.empty()) {
             put(2, route_y, route_names.c_str(), kText);
-        }
-        if (visible(rule2_y - off, 1)) {
-            fb_.fillRect(0, rule2_y - off, 320, 1, kGrid);
         }
     }
 
@@ -622,7 +611,7 @@ void AcarsUIRenderer::drawDetailMap(Framebuffer& fb, MapBackground* map,
                 fb.pixels() + static_cast<size_t>(kBottom) * 320,
                 bottom.size() * sizeof(uint16_t));
 
-    map->drawRectLight(fb, 0, map_row_y_, 320, 100,
+    map->drawRectLight(fb, 0, map_row_y_, 320, 118,
                        acarsMapRangeKm(map_zoom));
 
     std::memcpy(fb.pixels(), top.data(), top.size() * sizeof(uint16_t));
