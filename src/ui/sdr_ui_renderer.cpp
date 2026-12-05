@@ -15,6 +15,9 @@ constexpr uint16_t kDimBrown = 0x7A80;
 constexpr uint16_t kGridBrown = 0xC420;
 constexpr uint16_t kOrange = 0xA200;
 constexpr uint16_t kPanelAmber = 0xE4C0;
+constexpr uint16_t kDisplay = 0x2103;
+constexpr uint16_t kAmberBright = 0xFFE0;
+constexpr uint16_t kDisplayGrid = 0x3920;
 
 uint16_t mixPaperInk(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -173,6 +176,12 @@ void SDRUIRenderer::renderWaterfall(const std::vector<float>& magnitude, uint32_
         if (idx >= start_bin + display_bins) idx = start_bin + display_bins - 1;
 
         float norm = (magnitude[idx] - wf_floor_) / range;
+        if (ui::retro()) {
+            // Only the top 8 dB under the ceiling burns amber; everything
+            // below stays near the dark display background.
+            constexpr float window = 8.0f;
+            norm = (magnitude[idx] - (wf_ceiling_ - window)) / window;
+        }
         norm = std::max(0.0f, std::min(1.0f, norm));
 
         wf_pixels_[x] = magnitudeToColor(norm);
@@ -189,14 +198,23 @@ void SDRUIRenderer::renderWaterfall(const std::vector<float>& magnitude, uint32_
 void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, const char* freq_input,
                                   const char* demod_mode, float volume, bool squelch_open, float squelch,
                                   bool audio_enabled, bool agc_enabled, const char* step_label) {
+    const bool retro = ui::retro();
+    const uint16_t bar_bg = retro ? kPaper : COLOR_STATUSBAR;
+    const uint16_t bright = retro ? kInk : COLOR_TEXT_BRIGHT;
+    const uint16_t dimc = retro ? kDimBrown : COLOR_TEXT_DIM;
+    const uint16_t modec = retro ? 0xA000 : COLOR_RED;
+    const uint16_t chip_fg = retro ? kPaper : COLOR_BLACK;
+    const uint16_t chip_bg = retro ? kInk : COLOR_WHITE;
+
     // Background
-    fb_.fillRect(0, STATUSBAR_Y, 320, STATUSBAR_H, COLOR_STATUSBAR);
+    fb_.fillRect(0, STATUSBAR_Y, 320, STATUSBAR_H, bar_bg);
+    if (retro) fb_.fillRect(0, STATUSBAR_Y, 320, 1, kInk);
 
     // If frequency input mode is active, show input buffer
     if (freq_input != nullptr && freq_input[0] != '\0') {
         char input_display[32];
         snprintf(input_display, sizeof(input_display), "Freq: %s MHz", freq_input);
-        drawText(2, STATUSBAR_Y + 3, input_display, COLOR_TEXT_BRIGHT);
+        drawText(2, STATUSBAR_Y + 3, input_display, bright);
         return;  // Skip normal status display
     }
 
@@ -206,18 +224,18 @@ void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, cons
     // 1. Frequency (left, bright)
     char freq_str[16];
     formatFrequency(freq, freq_str, sizeof(freq_str));
-    drawText(2, STATUSBAR_Y + 3, freq_str, COLOR_TEXT_BRIGHT);
+    drawText(2, STATUSBAR_Y + 3, freq_str, bright);
 
     // 2. Demod mode
     if (audio_enabled) {
-        drawText(58, STATUSBAR_Y + 3, demod_mode, COLOR_RED);
+        drawText(58, STATUSBAR_Y + 3, demod_mode, modec);
     } else {
-        drawText(58, STATUSBAR_Y + 3, "--", COLOR_TEXT_DIM);
+        drawText(58, STATUSBAR_Y + 3, "--", dimc);
     }
 
     // 3. Tuning step (fixed column so 3-letter modes do not collide)
     if (step_label != nullptr) {
-        uint16_t step_color = (step_label[0] == 'A') ? COLOR_TEXT_DIM : COLOR_TEXT_BRIGHT;
+        uint16_t step_color = (step_label[0] == 'A') ? dimc : bright;
         drawText(81, STATUSBAR_Y + 3, step_label, step_color);
     }
 
@@ -225,13 +243,13 @@ void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, cons
     char gain_str[16];
     if (agc_enabled) {
         snprintf(gain_str, sizeof(gain_str), "AGC");
-        drawTextBg(112, STATUSBAR_Y + 3, gain_str, COLOR_BLACK, COLOR_WHITE);
+        drawTextBg(112, STATUSBAR_Y + 3, gain_str, chip_fg, chip_bg);
     } else if (gain >= 0) {
         snprintf(gain_str, sizeof(gain_str), "+%ddB", gain / 10);
-        drawTextBg(112, STATUSBAR_Y + 3, gain_str, COLOR_BLACK, COLOR_WHITE);
+        drawTextBg(112, STATUSBAR_Y + 3, gain_str, chip_fg, chip_bg);
     } else {
         snprintf(gain_str, sizeof(gain_str), "AUTO");
-        drawText(112, STATUSBAR_Y + 3, gain_str, COLOR_TEXT_DIM);
+        drawText(112, STATUSBAR_Y + 3, gain_str, dimc);
     }
 
     // 4. Span (center, dim)
@@ -242,7 +260,7 @@ void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, cons
         snprintf(span_str, sizeof(span_str), "%dk", span / 1000);
     }
     int span_x = 151;  // fixed slot between gain and SQ
-    drawText(span_x, STATUSBAR_Y + 3, span_str, COLOR_TEXT_DIM);
+    drawText(span_x, STATUSBAR_Y + 3, span_str, dimc);
 
     // 4.5 Squelch indicator (between span and VOL, right of center)
     char sq_str[8];
@@ -251,14 +269,14 @@ void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, cons
     } else {
         snprintf(sq_str, sizeof(sq_str), "SQ:%d%%", (int)(squelch * 100));
     }
-    drawText(183, STATUSBAR_Y + 3, sq_str, COLOR_TEXT_DIM);
+    drawText(183, STATUSBAR_Y + 3, sq_str, dimc);
 
     // 5. Volume bar (right-aligned) - with "VOL" label
     if (audio_enabled) {
         // Draw "VOL" text label
         int label_x = 320 - 40 - 2 - 24;  // 24px left of volume bar (3 chars * 7px + spacing)
         int label_y = STATUSBAR_Y + 3;
-        uint16_t label_color = squelch_open ? COLOR_TEXT_BRIGHT : COLOR_TEXT_DIM;
+        uint16_t label_color = squelch_open ? bright : dimc;
 
         drawText(label_x, label_y, "VOL", label_color);
 
@@ -271,7 +289,7 @@ void SDRUIRenderer::renderStatusBar(uint32_t freq, uint32_t span, int gain, cons
         int filled_width = (int)(volume * bar_width);
 
         // Choose color based on squelch state
-        uint16_t fill_color = squelch_open ? COLOR_TEXT_BRIGHT : COLOR_TEXT_DIM;
+        uint16_t fill_color = squelch_open ? bright : dimc;
 
         // Only draw filled part (no background)
         if (filled_width > 2) {  // Need at least 3 pixels for rounded effect
@@ -309,9 +327,9 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
         int grid_y = y + (i * h) / 4;
         for (int gx = x; gx < x + w; gx += 4) {
             fb_.drawPixel(gx, grid_y,
-                          ui::retro() ? kGridBrown : COLOR_GRID);
+                          ui::retro() ? kDisplayGrid : COLOR_GRID);
             fb_.drawPixel(gx + 1, grid_y,
-                          ui::retro() ? kGridBrown : COLOR_GRID);
+                          ui::retro() ? kDisplayGrid : COLOR_GRID);
         }
     }
 
@@ -336,9 +354,8 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
             uint16_t color;
 
             if (ui::retro()) {
-                color = (fill_ratio < 0.5f) ? mixPaperInk(0.10f)
-                                            : mixPaperInk(0.22f);
-                if (fy == py) color = kInk;
+                color = (fill_ratio < 0.5f) ? 0x3920 : 0x7A80;
+                if (fy == py) color = kAmberBright;
             } else {
                 color = (fill_ratio < 0.5f) ? theme.spectrum_dark
                                             : theme.spectrum_mid;
@@ -359,8 +376,7 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
     int bw_right = center_x + bw_half_width;
 
     // Draw bandwidth indicator as semi-transparent shaded region
-    uint16_t shade_color =
-        ui::retro() ? mixPaperInk(0.16f) : 0x2945;
+    uint16_t shade_color = ui::retro() ? 0x1880 : 0x2945;
     for (int bx = bw_left; bx <= bw_right; bx++) {
         if (bx >= x && bx < x + w) {
             // Draw vertical shading lines (every other pixel for transparency effect)
@@ -372,14 +388,17 @@ void SDRUIRenderer::drawSpectrumGraph(const std::vector<float>& mag, int x, int 
 
     // Draw center frequency indicator (red vertical line)
     for (int cy = y; cy < y + h; cy++) {
-        fb_.drawPixel(center_x, cy, ui::retro() ? kOrange : COLOR_RED);
+        fb_.drawPixel(center_x, cy, ui::retro() ? 0xF800 : COLOR_RED);
     }
 }
 
 void SDRUIRenderer::drawFreqAxis(uint32_t center_freq, uint32_t span, int y, int h) {
     // Clear axis area completely first
     fb_.fillRect(0, y, 320, h,
-                 ui::retro() ? kPanelAmber : 0x0841);
+                 ui::retro() ? kPaper : 0x0841);
+    if (ui::retro()) {
+        fb_.fillRect(0, y, 320, 1, kInk);
+    }
 
     // Five ticks: left edge, 1/4, center, 3/4, right edge.
     uint32_t freqs[5] = {
@@ -554,14 +573,29 @@ void SDRUIRenderer::drawDbScale(int x, int y, int h, float db_min, float db_max)
         float db = db_max - (i * range / 3);
         int label_y = y + (i * h) / 3;
         snprintf(buf, sizeof(buf), "%+.0f", db);
-        drawText(x, label_y, buf, ui::retro() ? kDimBrown : COLOR_TEXT_DIM);
+        drawText(x, label_y, buf,
+                 ui::retro() ? 0x7A80 : COLOR_TEXT_DIM);
     }
 }
 
 uint16_t SDRUIRenderer::magnitudeToColor(float norm) const {
     norm = std::clamp(norm, 0.0f, 1.0f);
     if (ui::retro()) {
-        return mixPaperInk(std::pow(norm, 1.25f));
+        // Dark scope: the noise floor stays near the window, only peaks
+        // burn towards amber.
+        float t = std::clamp((norm - 0.40f) / 0.60f, 0.0f, 1.0f);
+        t = std::pow(t, 1.3f);
+        const int dr = ((kDisplay >> 11) & 0x1F) << 3;
+        const int dg = ((kDisplay >> 5) & 0x3F) << 2;
+        const int db = (kDisplay & 0x1F) << 3;
+        const int ar = ((kAmberBright >> 11) & 0x1F) << 3;
+        const int ag = ((kAmberBright >> 5) & 0x3F) << 2;
+        const int ab = (kAmberBright & 0x1F) << 3;
+        const int r = static_cast<int>(dr + (ar - dr) * t);
+        const int g = static_cast<int>(dg + (ag - dg) * t);
+        const int b = static_cast<int>(db + (ab - db) * t);
+        return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                     (b >> 3));
     }
     const Theme& theme = kThemes[theme_index_];
     constexpr int kStops = 8;

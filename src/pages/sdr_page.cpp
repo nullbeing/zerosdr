@@ -594,8 +594,9 @@ const char* SDRPage::getStepLabel() const {
 }
 
 void SDRPage::renderFrame() {
+    // RETRO: a dark display window on the amber sheet.
     fb_.fillRect(0, 0, 320, 77,
-                 ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+                 ui::retro() ? 0x2103 : COLOR_BG_DARK);
     uint32_t current_demod_bw = effectiveDemodBandwidth();
     // The magnitude buffer covers the analysis rate: either the raw capture
     // (wide modes) or the decimated stream (narrow modes).
