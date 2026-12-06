@@ -44,10 +44,15 @@ AIS, APRS and Scanner on the second row). In the ADSB list, `↑`/`↓` select, 
 rows and `Enter` cycles radar → detail → list. `H` shows every key.
 
 The list is sorted by distance, nearest first; aircraft without a decoded
-position go last. The radar's left panel lists `ICAO` / altitude / distance,
-with the selected aircraft's callsign shown in large text on a dim strip that
-spans the full width of the panel. The callsign and the ADSB status/detail text are rendered
-with an anti-aliased TrueType font.
+position go last. In MODERN the list is a graphite panel set in IBM Plex Mono:
+`CALLSIGN / ICAO / ALT / SPD / DIST / AGE`, a cyan selection bar, amber
+altitude and small green/red climb-descent triangles. The header carries the
+`AC` count, message rate and gain, and the footer totals messages, CRC errors
+and range. The detail text column uses the same graphite panel, with a
+callsign heading and label/value rows. RETRO keeps the amber paper list.
+The radar's left panel lists `ICAO` / altitude / distance, with the selected
+aircraft's callsign shown in large text on a dim strip that spans the full
+width of the panel.
 
 The detail view has a full-height pixel-style PFD on the left (200 px) and
 the aircraft text column on the right (120 px). There is no frame and no

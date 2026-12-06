@@ -36,7 +36,8 @@ public:
      */
     void renderStatusBar(int aircraft_count,
                         uint32_t message_count,
-                        float message_rate);
+                        float message_rate,
+                        int gain_tenths = -1);
 
     /**
      * Render bottom statistics bar
@@ -105,6 +106,28 @@ private:
     mutable TtfText ui_font_;
     mutable int ui_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
     void ensureUiFont() const;
+
+    // MODERN list: graphite panel set in IBM Plex Mono.
+    void renderModernStatusBar(int aircraft_count, uint32_t message_count,
+                               float message_rate, int gain_tenths);
+    void renderModernColumnHeaders();
+    void renderModernAircraftList(const std::vector<AircraftState>& aircraft,
+                                  int selected_index, int scroll_offset);
+    void renderModernStatistics(uint32_t total_messages, uint32_t crc_errors,
+                                float max_range);
+    void renderModernDetailInfo(const AircraftState& aircraft);
+    void ensureModernFonts() const;
+    void drawModernText(const TtfText& font, int x, int baseline,
+                        const char* text, uint16_t color);
+    int modernTextWidth(const TtfText& font, const char* text) const;
+    void drawModernTextRight(const TtfText& font, int right, int baseline,
+                             const char* text, uint16_t color);
+    void drawAltitudeTrend(int x, int y, int vertical_rate);
+    mutable TtfText modern_title_;
+    mutable TtfText modern_small_;
+    mutable TtfText modern_label_;
+    mutable TtfText modern_value_;
+    mutable bool modern_fonts_loaded_ = false;
 
     // Layout constants (320x170 display) - adjusted for 8x16 font
     static const int STATUS_BAR_Y = 0;

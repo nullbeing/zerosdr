@@ -9,6 +9,46 @@
 #include <cmath>
 #include <algorithm>
 
+namespace {
+
+constexpr uint16_t rgb565(int r, int g, int b) {
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (b >> 3));
+}
+
+uint16_t mix565(uint16_t a, uint16_t b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int ar = ((a >> 11) & 0x1F) << 3;
+    const int ag = ((a >> 5) & 0x3F) << 2;
+    const int ab = (a & 0x1F) << 3;
+    const int br = ((b >> 11) & 0x1F) << 3;
+    const int bg = ((b >> 5) & 0x3F) << 2;
+    const int bb = (b & 0x1F) << 3;
+    const int r = static_cast<int>(ar + (br - ar) * t);
+    const int g = static_cast<int>(ag + (bg - ag) * t);
+    const int bl = static_cast<int>(ab + (bb - ab) * t);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (bl >> 3));
+}
+
+// Palette shared with the MODERN settings page.
+constexpr uint16_t kBgTop = rgb565(7, 10, 15);
+constexpr uint16_t kBgBottom = rgb565(11, 17, 25);
+constexpr uint16_t kHeader = rgb565(8, 12, 18);
+constexpr uint16_t kHair = rgb565(28, 42, 54);
+constexpr uint16_t kTextColor = rgb565(204, 216, 228);
+constexpr uint16_t kDimColor = rgb565(112, 128, 144);
+constexpr uint16_t kAccent = rgb565(83, 199, 240);
+constexpr uint16_t kAccentDim = rgb565(58, 122, 148);
+constexpr uint16_t kValueColor = rgb565(255, 196, 92);
+constexpr uint16_t kValueBright = rgb565(255, 216, 138);
+constexpr uint16_t kSelColor = rgb565(14, 37, 51);
+constexpr uint16_t kGreen = rgb565(123, 216, 160);
+constexpr uint16_t kWhite = rgb565(240, 246, 252);
+constexpr uint16_t kRed = rgb565(255, 123, 114);
+
+}  // namespace
+
 // Define static constants
 const int ADSBUIRenderer::STATUS_BAR_Y;
 const int ADSBUIRenderer::STATUS_BAR_H;
@@ -117,9 +157,240 @@ void ADSBUIRenderer::ensureUiFont() const {
     }
 }
 
+void ADSBUIRenderer::ensureModernFonts() const {
+    if (modern_fonts_loaded_) return;
+    modern_fonts_loaded_ = true;
+    ui::loadRetroDisplay(modern_title_, 17);
+    ui::loadRetroText(modern_small_, 8);
+    ui::loadRetroDisplay(modern_label_, 11);
+    ui::loadRetroText(modern_value_, 9);
+}
+
+void ADSBUIRenderer::drawModernText(const TtfText& font, int x, int baseline,
+                                    const char* text, uint16_t color) {
+    if (text == nullptr || *text == '\0') return;
+    if (font.valid()) {
+        font.draw(fb_, x, baseline, text, color);
+    } else {
+        drawSmallText(x, baseline - (FONT_6X8_HEIGHT - 1), text, color);
+    }
+}
+
+int ADSBUIRenderer::modernTextWidth(const TtfText& font,
+                                    const char* text) const {
+    if (text == nullptr) return 0;
+    if (font.valid()) return font.textWidth(text);
+    return static_cast<int>(std::strlen(text)) * (FONT_6X8_WIDTH + 1) - 1;
+}
+
+void ADSBUIRenderer::drawModernTextRight(const TtfText& font, int right,
+                                         int baseline, const char* text,
+                                         uint16_t color) {
+    const int x = right - modernTextWidth(font, text);
+    drawModernText(font, x, baseline, text, color);
+}
+
+void ADSBUIRenderer::drawAltitudeTrend(int x, int y, int vertical_rate) {
+    if (vertical_rate > 300) {
+        for (int i = 0; i < 3; ++i) {
+            fb_.drawLine(x + 2 - i, y + i, x + 2 + i, y + i, kGreen);
+        }
+    } else if (vertical_rate < -300) {
+        for (int i = 0; i < 3; ++i) {
+            fb_.drawLine(x + i, y + i, x + 4 - i, y + i, kRed);
+        }
+    }
+}
+
+void ADSBUIRenderer::renderModernStatusBar(int aircraft_count,
+                                           uint32_t message_count,
+                                           float message_rate,
+                                           int gain_tenths) {
+    ensureModernFonts();
+    const int w = fb_.getWidth();
+    const int h = fb_.getHeight();
+
+    // A single gradient across the page: the list and bars sit on it.
+    for (int y = 0; y < h; ++y) {
+        const float t = (h > 1) ? static_cast<float>(y) / (h - 1) : 0.0f;
+        fb_.fillRect(0, y, w, 1, mix565(kBgTop, kBgBottom, t));
+    }
+    fb_.fillRect(0, 0, w, 32, kHeader);
+
+    fb_.fillRect(10, 8, 2, 22, kAccent);
+    drawModernText(modern_small_, 18, 12, "1090 MHZ", kAccentDim);
+    const int mw = modernTextWidth(modern_small_, "1090 MHZ");
+    drawModernText(modern_small_, 18 + mw + 8, 12, "LIVE", kGreen);
+    drawModernText(modern_title_, 18, 30, "ADSB", kWhite);
+
+    char buffer[48];
+    std::snprintf(buffer, sizeof(buffer), "AC %d", aircraft_count);
+    drawModernTextRight(modern_label_, 310, 15, buffer, kValueColor);
+
+    if (gain_tenths >= 0) {
+        std::snprintf(buffer, sizeof(buffer), "%.0f/s  %ddB",
+                      message_rate, gain_tenths / 10);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%.0f/s  AGC", message_rate);
+    }
+    drawModernTextRight(modern_small_, 310, 27, buffer, kDimColor);
+
+    fb_.fillRect(0, 32, w, 1, kHair);
+    fb_.fillRect(10, 32, 44, 1, kAccentDim);
+    (void)message_count;
+}
+
+void ADSBUIRenderer::renderModernColumnHeaders() {
+    ensureModernFonts();
+    drawModernText(modern_small_, 10, 42, "CALLSIGN", kAccentDim);
+    drawModernText(modern_small_, 72, 42, "ICAO", kAccentDim);
+    drawModernTextRight(modern_small_, 156, 42, "ALT", kAccentDim);
+    drawModernTextRight(modern_small_, 194, 42, "SPD", kAccentDim);
+    drawModernTextRight(modern_small_, 242, 42, "DIST", kAccentDim);
+    drawModernTextRight(modern_small_, 286, 42, "AGE", kAccentDim);
+    fb_.fillRect(0, 45, fb_.getWidth(), 1, kHair);
+    fb_.fillRect(10, 45, 34, 1, kAccentDim);
+}
+
+void ADSBUIRenderer::renderModernAircraftList(
+    const std::vector<AircraftState>& aircraft, int selected_index,
+    int scroll_offset) {
+    ensureModernFonts();
+    const int top = 46;
+    const int row_h = 15;
+    const int visible = 7;
+    const int sb_x = 316;
+    const int sb_top = top;
+    const int sb_h = 105;
+
+    selected_row_y_ = -1;
+    selected_row_h_ = 14;
+
+    if (aircraft.empty()) {
+        const int cx = 160;
+        const int cy = 96;
+        drawCircleApprox(cx, cy, 20, kHair);
+        drawCircleApprox(cx, cy, 13, mix565(kHair, kBgBottom, 0.35f));
+        // Cardinal ticks.
+        fb_.fillRect(cx, cy - 24, 1, 5, kAccentDim);
+        fb_.fillRect(cx, cy + 20, 1, 5, kAccentDim);
+        fb_.fillRect(cx - 24, cy, 5, 1, kAccentDim);
+        fb_.fillRect(cx + 20, cy, 5, 1, kAccentDim);
+        fb_.drawLine(cx, cy, cx + 13, cy - 13, kAccentDim);
+        fb_.fillRect(cx - 1, cy - 1, 3, 3, kAccent);
+
+        const char* line1 = "NO AIRCRAFT";
+        const int w1 = modernTextWidth(modern_label_, line1);
+        drawModernText(modern_label_, (320 - w1) / 2, 132, line1,
+                       kDimColor);
+        const char* line2 = "LISTENING ON 1090 MHZ";
+        const int w2 = modernTextWidth(modern_small_, line2);
+        drawModernText(modern_small_, (320 - w2) / 2, 147, line2,
+                       kDimColor);
+        fb_.fillRect(sb_x, sb_top, 2, sb_h, kHair);
+        return;
+    }
+
+    int total = static_cast<int>(aircraft.size());
+    if (scroll_offset < 0) scroll_offset = 0;
+    if (scroll_offset > total - 1) scroll_offset = std::max(0, total - 1);
+    const int max_first = std::max(1, total - visible);
+    if (scroll_offset > max_first) scroll_offset = max_first;
+
+    const int count = std::min(total - scroll_offset, visible);
+    for (int i = 0; i < count; ++i) {
+        const int index = scroll_offset + i;
+        const AircraftState& ac = aircraft[static_cast<size_t>(index)];
+        const int y = top + i * row_h;
+        const bool sel = index == selected_index;
+
+        if (sel) {
+            fb_.fillRect(6, y, 308, 14, kSelColor);
+            fb_.fillRect(6, y, 2, 14, kAccent);
+            selected_row_y_ = y;
+        }
+
+        char callsign[9];
+        std::snprintf(callsign, sizeof(callsign), "%s", ac.callsign);
+        int n = static_cast<int>(std::strlen(callsign));
+        while (n > 0 && callsign[n - 1] == ' ') callsign[--n] = '\0';
+        const bool has_call = n > 0;
+        if (!has_call) std::strcpy(callsign, "NO CALL");
+        drawModernText(modern_label_, 10, y + 11, callsign,
+                       has_call ? (sel ? kWhite : kTextColor) : kDimColor);
+
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%06X", ac.icao_addr);
+        drawModernText(modern_value_, 72, y + 11, buffer,
+                       sel ? kTextColor : kDimColor);
+
+        if (ac.position_valid && ac.altitude > 0) {
+            std::snprintf(buffer, sizeof(buffer), "%d", ac.altitude);
+            drawModernTextRight(modern_label_, 156, y + 11, buffer,
+                                sel ? kValueBright : kValueColor);
+            drawAltitudeTrend(160, y + 7, ac.vertical_rate);
+        } else {
+            drawModernTextRight(modern_value_, 156, y + 11, "-", kDimColor);
+        }
+
+        if (ac.velocity_valid && ac.speed > 0) {
+            std::snprintf(buffer, sizeof(buffer), "%d", ac.speed);
+        } else {
+            std::snprintf(buffer, sizeof(buffer), "-");
+        }
+        drawModernTextRight(modern_value_, 194, y + 11, buffer, kTextColor);
+
+        char distance[8];
+        formatDistance(ac.distance, distance);
+        const char* d = distance;
+        while (*d == ' ') ++d;
+        drawModernTextRight(modern_value_, 242, y + 11, d, kTextColor);
+
+        const time_t now = time(nullptr);
+        char age[8];
+        formatTimeSince(now - ac.last_seen, age);
+        const char* a = age;
+        while (*a == ' ') ++a;
+        drawModernTextRight(modern_small_, 286, y + 11, a, kDimColor);
+    }
+
+    fb_.fillRect(sb_x, sb_top, 2, sb_h, kHair);
+    if (total > visible) {
+        const int thumb_h = std::max(12, sb_h * visible / total);
+        const int thumb_y =
+            sb_top + (sb_h - thumb_h) * scroll_offset / max_first;
+        fb_.fillRect(sb_x, thumb_y, 2, thumb_h, kAccentDim);
+    }
+}
+
+void ADSBUIRenderer::renderModernStatistics(uint32_t total_messages,
+                                            uint32_t crc_errors,
+                                            float max_range) {
+    ensureModernFonts();
+    char buffer[64];
+    if (max_range > 0.5f) {
+        std::snprintf(buffer, sizeof(buffer),
+                      "TOTAL %u   CRC %u   RANGE %.0f km", total_messages,
+                      crc_errors, max_range);
+    } else {
+        std::snprintf(buffer, sizeof(buffer),
+                      "TOTAL %u   CRC %u   RANGE --", total_messages,
+                      crc_errors);
+    }
+    fb_.fillRect(0, 151, fb_.getWidth(), 1, kHair);
+    drawModernText(modern_small_, 10, 166, buffer, kDimColor);
+}
+
 void ADSBUIRenderer::renderStatusBar(int aircraft_count,
                                      uint32_t message_count,
-                                     float message_rate) {
+                                     float message_rate,
+                                     int gain_tenths) {
+    if (!ui::retro()) {
+        renderModernStatusBar(aircraft_count, message_count, message_rate,
+                              gain_tenths);
+        return;
+    }
+
     // Clear status bar area with blue background
     fb_.fillRect(0, STATUS_BAR_Y, 320, STATUS_BAR_H, COLOR_ADSB_STATUSBAR_BG);
 
@@ -138,6 +409,11 @@ void ADSBUIRenderer::renderStatusBar(int aircraft_count,
 }
 
 void ADSBUIRenderer::renderColumnHeaders() {
+    if (!ui::retro()) {
+        renderModernColumnHeaders();
+        return;
+    }
+
     // Clear header area
     fb_.fillRect(0, HEADER_Y, 320, HEADER_H, COLOR_BG_DARK);
 
@@ -157,6 +433,11 @@ void ADSBUIRenderer::renderColumnHeaders() {
 void ADSBUIRenderer::renderAircraftList(const std::vector<AircraftState>& aircraft,
                                         int selected_index,
                                         int scroll_offset) {
+    if (!ui::retro()) {
+        renderModernAircraftList(aircraft, selected_index, scroll_offset);
+        return;
+    }
+
     // Clear list area
     selected_row_y_ = -1;
     fb_.fillRect(0, LIST_Y, 320, LIST_H, COLOR_BG_DARK);
@@ -254,6 +535,11 @@ void ADSBUIRenderer::renderAircraftList(const std::vector<AircraftState>& aircra
 void ADSBUIRenderer::renderStatistics(uint32_t total_messages,
                                       uint32_t crc_errors,
                                       float max_range) {
+    if (!ui::retro()) {
+        renderModernStatistics(total_messages, crc_errors, max_range);
+        return;
+    }
+
     // Clear statistics area with blue background
     fb_.fillRect(0, STATS_BAR_Y, 320, STATS_BAR_H, COLOR_ADSB_STATUSBAR_BG);
 
@@ -290,6 +576,10 @@ void ADSBUIRenderer::renderAircraftDetail(const AircraftState& aircraft,
     const int INFO_H = PFD_H;
 
     renderPFD(aircraft, 0, 0, PFD_W, PFD_H, square);
+    if (!ui::retro()) {
+        renderModernDetailInfo(aircraft);
+        return;
+    }
 
     std::vector<std::string> lines;
     char buffer[64];
@@ -351,6 +641,108 @@ void ADSBUIRenderer::renderAircraftDetail(const AircraftState& aircraft,
             }
         }
         y += LINE_HEIGHT;
+    }
+}
+
+void ADSBUIRenderer::renderModernDetailInfo(const AircraftState& aircraft) {
+    ensureModernFonts();
+    const int x0 = 200;
+    const int w = fb_.getWidth() - x0;
+    const int h = fb_.getHeight();
+
+    for (int y = 0; y < h; ++y) {
+        const float t = (h > 1) ? static_cast<float>(y) / (h - 1) : 0.0f;
+        fb_.fillRect(x0, y, w, 1, mix565(kBgTop, kBgBottom, t));
+    }
+    fb_.fillRect(x0, 0, 1, h, kHair);
+    fb_.fillRect(x0, 0, 1, 30, kAccentDim);
+
+    drawModernText(modern_small_, 208, 12, "AIRCRAFT", kAccentDim);
+
+    char callsign[9];
+    std::snprintf(callsign, sizeof(callsign), "%s", aircraft.callsign);
+    int n = static_cast<int>(std::strlen(callsign));
+    while (n > 0 && callsign[n - 1] == ' ') callsign[--n] = '\0';
+    char hex[8];
+    std::snprintf(hex, sizeof(hex), "%06X", aircraft.icao_addr);
+    drawModernText(modern_label_, 208, 30, n > 0 ? callsign : hex, kWhite);
+    drawModernText(modern_small_, 208, 42, hex, kDimColor);
+    fb_.fillRect(208, 46, 104, 1, kHair);
+
+    struct Row {
+        const char* label;
+        char value[24];
+        uint16_t color;
+    };
+    Row rows[10];
+    int count = 0;
+
+    auto add = [&](const char* label, const char* value, uint16_t color) {
+        Row& row = rows[count++];
+        row.label = label;
+        std::snprintf(row.value, sizeof(row.value), "%s", value);
+        row.color = color;
+    };
+
+    char buffer[24];
+    if (aircraft.position_valid && aircraft.altitude > 0) {
+        std::snprintf(buffer, sizeof(buffer), "%d ft", aircraft.altitude);
+        add("ALT", buffer, kValueColor);
+    } else {
+        add("ALT", "-", kDimColor);
+    }
+
+    if (aircraft.velocity_valid) {
+        std::snprintf(buffer, sizeof(buffer), "%d kt", aircraft.speed);
+        add("SPD", buffer, kTextColor);
+        std::snprintf(buffer, sizeof(buffer), "%03d deg", aircraft.heading);
+        add("HDG", buffer, kTextColor);
+        std::snprintf(buffer, sizeof(buffer), "%+d fpm",
+                      aircraft.vertical_rate);
+        const uint16_t vs_color = aircraft.vertical_rate > 0
+                                      ? kGreen
+                                      : (aircraft.vertical_rate < 0 ? kRed
+                                                                    : kDimColor);
+        add("V/S", buffer, vs_color);
+    } else {
+        add("SPD", "-", kDimColor);
+        add("HDG", "-", kDimColor);
+        add("V/S", "-", kDimColor);
+    }
+
+    if (aircraft.distance > 0.0f) {
+        std::snprintf(buffer, sizeof(buffer), "%.1f km", aircraft.distance);
+        add("DIST", buffer, kTextColor);
+        std::snprintf(buffer, sizeof(buffer), "%.0f deg", aircraft.bearing);
+        add("BRG", buffer, kTextColor);
+    } else {
+        add("DIST", "-", kDimColor);
+        add("BRG", "-", kDimColor);
+    }
+
+    if (aircraft.position_valid) {
+        std::snprintf(buffer, sizeof(buffer), "%.5f", aircraft.latitude);
+        add("LAT", buffer, kTextColor);
+        std::snprintf(buffer, sizeof(buffer), "%.5f", aircraft.longitude);
+        add("LON", buffer, kTextColor);
+    } else {
+        add("LAT", "-", kDimColor);
+        add("LON", "-", kDimColor);
+    }
+
+    std::snprintf(buffer, sizeof(buffer), "%u", aircraft.message_count);
+    add("MSG", buffer, kDimColor);
+    const time_t now = time(nullptr);
+    std::snprintf(buffer, sizeof(buffer), "%lds",
+                  static_cast<long>(now - aircraft.last_seen));
+    add("AGE", buffer, kDimColor);
+
+    int y = 58;
+    for (int i = 0; i < count; ++i) {
+        drawModernText(modern_small_, 206, y, rows[i].label, kDimColor);
+        drawModernTextRight(modern_value_, 312, y, rows[i].value,
+                            rows[i].color);
+        y += 11;
     }
 }
 

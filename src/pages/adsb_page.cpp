@@ -757,7 +757,9 @@ void ADSBPage::updateAircraftList() {
 
     // Keep the highlighted row inside the visible rows. The radar panel has
     // one row less than the full-screen list because of its header line.
-    const int max_visible = (view_mode_ == VIEW_RADAR) ? 8 : 6;
+    const int max_visible = (view_mode_ == VIEW_RADAR)
+                                ? 8
+                                : (ui::retro() ? 6 : 7);
     if (selected_index_ < scroll_offset_) scroll_offset_ = selected_index_;
     if (selected_index_ >= scroll_offset_ + max_visible) {
         scroll_offset_ = selected_index_ - max_visible + 1;
@@ -917,7 +919,7 @@ void ADSBPage::renderCurrentView() {
     if (view_mode_ == VIEW_LIST) {
         // Render status bar
         ui_.renderStatusBar(aircraft_list_.size(), total_messages_,
-                           message_rate_);
+                           message_rate_, gain_);
 
         // Render column headers
         ui_.renderColumnHeaders();
