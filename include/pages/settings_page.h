@@ -76,8 +76,6 @@ private:
     void ensureModernFonts() const;
     void drawTtf(const TtfText& font, int x, int baseline, const char* text,
                  uint16_t color);
-    void drawSmall(int x, int baseline, const char* text, uint16_t color);
-    int smallWidth(const char* text) const;
     int drawModernValue(int row_y, const char* text, uint16_t color);
     void drawToggle(int x, int y, bool on);
     int drawValue(int y, const char* text, uint16_t color);
