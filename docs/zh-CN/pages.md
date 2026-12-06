@@ -495,8 +495,9 @@ CPU），页面在解码期间仍可操作。
 
 ![设置页](../../images/settings.png)
 
-`Tab` → **Settings**（最后一个格子）。MODERN 下是石墨色面板 + IBM Plex Mono：
-青色选中条、琥珀色数值、页面列表用胶囊开关；RETRO 下仍是琥珀纸面。配置保存在
+`Tab` → **Settings**（最后一个格子）。MODERN 下是石墨色面板：标签和数值用
+IBM Plex Mono（小字保留原点阵字体），青色选中条、琥珀色数值、页面列表用胶囊开关；
+RETRO 下仍是琥珀纸面。配置保存在
 `~/.config/zerosdr/config.json`。
 
 | 分区 | 项目 |

@@ -733,9 +733,10 @@ keeps running while it works.
 
 ![Settings page](../../images/settings.png)
 
-`Tab` → **Settings** (last tile). In MODERN it is a graphite panel set in
-IBM Plex Mono, with a cyan selection bar, amber values and pill switches for
-the page list; RETRO uses the amber paper sheet. Everything is stored in
+`Tab` → **Settings** (last tile). In MODERN it is a graphite panel with
+IBM Plex Mono labels and values (the fine print keeps the bitmap face), a
+cyan selection bar, amber values and pill switches for the page list; RETRO
+uses the amber paper sheet. Everything is stored in
 `~/.config/zerosdr/config.json`.
 
 | Section | Items |

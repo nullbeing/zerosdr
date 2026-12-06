@@ -464,6 +464,16 @@ void SettingsPage::drawTtf(const TtfText& font, int x, int baseline,
     }
 }
 
+void SettingsPage::drawSmall(int x, int baseline, const char* text,
+                             uint16_t color) {
+    // The original bitmap small face, kept for the fine print and hints.
+    drawText(x, baseline - (FONT_6X8_HEIGHT - 1), text, color);
+}
+
+int SettingsPage::smallWidth(const char* text) const {
+    return static_cast<int>(std::strlen(text)) * (FONT_6X8_WIDTH + 1) - 1;
+}
+
 int SettingsPage::drawModernValue(int row_y, const char* text,
                                   uint16_t color) {
     int tw = 0;
@@ -512,12 +522,10 @@ void SettingsPage::renderModern() {
 
     // Header: overline, title, version and a cyan rule.
     fb_.fillRect(10, 7, 2, 20, kAccent);
-    drawTtf(modern_small_, 18, 11, "SYSTEM CONFIGURATION", kAccentDim);
+    drawSmall(18, 11, "SYSTEM CONFIGURATION", kAccentDim);
     const char* version = "v" ZEROSDR_VERSION;
-    const int vw = modern_small_.valid()
-                       ? modern_small_.textWidth(version)
-                       : static_cast<int>(std::strlen(version)) * 7 - 1;
-    drawTtf(modern_small_, 310 - vw, 11, version, kDimColor);
+    const int vw = smallWidth(version);
+    drawSmall(310 - vw, 11, version, kDimColor);
     drawTtf(modern_title_, 18, 27, "SETTINGS", kWhite);
     fb_.fillRect(0, 32, w, 1, kHair);
     fb_.fillRect(10, 32, 44, 1, kAccentDim);
@@ -624,9 +632,8 @@ void SettingsPage::renderModern() {
 
     // Footer key hints.
     fb_.fillRect(0, footer_y, w, 1, kHair);
-    drawTtf(modern_small_, 10, 166,
-            "UP/DOWN SELECT   LEFT/RIGHT CHANGE   ENTER EDIT   ESC MENU",
-            kDimColor);
+    drawSmall(10, 166, "UP/DN SELECT  LT/RT CHANGE  ENTER EDIT  ESC",
+              kDimColor);
 
     // Numeric editor.
     if (editing_) {
@@ -647,11 +654,8 @@ void SettingsPage::renderModern() {
         drawTtf(modern_section_, px + 12, py + 20, label, kAccent);
         const char* range = (edit_kind_ == Kind::Latitude) ? "-90 .. 90"
                                                            : "-180 .. 180";
-        const int rw = modern_small_.valid()
-                           ? modern_small_.textWidth(range)
-                           : static_cast<int>(std::strlen(range)) * 7 - 1;
-        drawTtf(modern_small_, px + pw - 12 - rw, py + 20, range,
-                kDimColor);
+        const int rw = smallWidth(range);
+        drawSmall(px + pw - 12 - rw, py + 20, range, kDimColor);
 
         fb_.fillRect(px + 12, py + 52, pw - 24, 1, kHair);
         fb_.fillRect(px + 12, py + 52, 44, 1, kAccentDim);
@@ -664,8 +668,8 @@ void SettingsPage::renderModern() {
         if (cx > px + pw - 18) cx = px + pw - 18;
         fb_.fillRect(cx, py + 28, 2, 20, kAccent);
 
-        drawTtf(modern_small_, px + 12, py + 72,
-                "ENTER APPLY   ESC CANCEL", kDimColor);
+        drawSmall(px + 12, py + 72, "ENTER APPLY   ESC CANCEL",
+                  kDimColor);
     }
 }
 
