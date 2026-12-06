@@ -1,7 +1,5 @@
 #include "ui/ui_theme.h"
 
-#include <iostream>
-
 #include "app_config.h"
 #include "framebuffer.h"
 
@@ -34,8 +32,7 @@ void paperInk(Paper paper, int& pr, int& pg, int& pb, int& ir, int& ig,
 }  // namespace
 
 bool retro() {
-    // Read every call: the very first page (SDR) can render before any
-    // cache refresh, and a stale false would leave it in the dark palette.
+    // Read every call so a theme change applies without a cache refresh.
     const auto& data = AppConfig::instance().data();
     const auto it = data.find("ui");
     if (it != data.end() && it->is_object()) {

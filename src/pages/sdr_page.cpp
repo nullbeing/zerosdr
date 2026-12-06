@@ -1,6 +1,4 @@
 #include "pages/sdr_page.h"
-
-#include "ui/ui_theme.h"
 #include "app_config.h"
 #include "core/first_run_guide.h"
 #include <iostream>
@@ -135,7 +133,6 @@ void SDRPage::cleanup() {
 }
 
 void SDRPage::onEnter() {
-    ui::refreshTheme();
     std::cout << "SDRPage: Entering SDR mode" << std::endl;
     // The launcher may have changed the system volume while another page was
     // active, so pick it up again here.
@@ -193,7 +190,7 @@ void SDRPage::onEnter() {
             setSpanToSampleRate();
         }
         startAudioThread();
-        fb_.clear(ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+        fb_.clear(COLOR_BG_DARK);
         fb_.update();
         return;
     }
@@ -224,7 +221,7 @@ void SDRPage::onEnter() {
     if (!sdr_initialized) {
         std::cerr << "SDRPage: Failed to reinitialize SDR device after retries" << std::endl;
         // Show error on screen
-        fb_.clear(ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+        fb_.clear(COLOR_BG_DARK);
         ui_.drawText(10, 80, "SDR Device Busy", COLOR_RED);
         ui_.drawText(10, 100, "Please wait and try again", COLOR_TEXT_DIM);
         fb_.update();
@@ -253,7 +250,7 @@ void SDRPage::onEnter() {
         std::cout << "SDRPage: Started SDR capture" << std::endl;
     }
     startAudioThread();
-    fb_.clear(ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+    fb_.clear(COLOR_BG_DARK);
     fb_.update();
 }
 
@@ -594,8 +591,7 @@ const char* SDRPage::getStepLabel() const {
 }
 
 void SDRPage::renderFrame() {
-    fb_.fillRect(0, 0, 320, 77,
-                 ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+    fb_.fillRect(0, 0, 320, 77, COLOR_BG_DARK);
     uint32_t current_demod_bw = effectiveDemodBandwidth();
     // The magnitude buffer covers the analysis rate: either the raw capture
     // (wide modes) or the decimated stream (narrow modes).
@@ -815,7 +811,7 @@ void SDRPage::handleModeControls(AppKeyCode key) {
         case APPKEY_M:
             theme_index_ = (theme_index_ + 1) % ui_.themeCount();
             ui_.setTheme(theme_index_);
-            fb_.clear(ui::retro() ? 0xFD80 : COLOR_BG_DARK);
+            fb_.clear(COLOR_BG_DARK);
             std::cout << "Theme: " << ui_.themeName() << std::endl;
             saveSettings();
             break;
