@@ -495,7 +495,8 @@ CPU），页面在解码期间仍可操作。
 
 ![设置页](../../images/settings.png)
 
-`Tab` → **Settings**（最后一个格子），和 SDR 页同一套视觉风格。配置保存在
+`Tab` → **Settings**（最后一个格子）。MODERN 下是石墨色面板 + IBM Plex Mono：
+青色选中条、琥珀色数值、页面列表用胶囊开关；RETRO 下仍是琥珀纸面。配置保存在
 `~/.config/zerosdr/config.json`。
 
 | 分区 | 项目 |
@@ -510,7 +511,8 @@ CPU），页面在解码期间仍可操作。
   **设置页自身不可隐藏**，菜单里不再有单独的 RADAR 入口，雷达就在 ADSB 页内（Enter 循环 雷达→详情→列表）；
 - **主题**在 MODERN 与 RETRO 之间切换（保存在 `ui.theme`）。RETRO 把文字页画成
   纸色底、深色字：扫描器/ACARS 用琥珀纸，APRS 列表和控制台用绿纸，AIS 列表和控制台
-  用青纸，ADSB 列表用琥珀纸、SAT 列表用冷灰纸，设置页也用琥珀纸（标题条反相、IBM Plex Mono）；列表和大数字用 IBM Plex Mono，
+  用青纸，ADSB 列表用琥珀纸、SAT 列表用冷灰纸，设置页也用琥珀纸（标题条反相、IBM Plex Mono）；MODERN 设置页同样使用 IBM Plex Mono，
+石墨底、青色选中、琥珀数值；列表和大数字用 IBM Plex Mono，
   ACARS 和 ADSB 状态栏用 B612 Mono（空客驾驶舱字体），缺字体时回退点阵。SDR、频谱、ADSB 雷达/PFD、AIS PLOT/DOSSIER、SAT 天空/跟踪和图像页在两个主题下保持磷光样式；
   频谱、RFI 和 FAX 也跟随主题：RETRO 用琥珀纸、墨色曲线、热敏灰/墨青瀑布、
   反相状态条和纸/墨双色图，MODERN 保持暗色仪器配色。RETRO 下 `Tab` 页面菜单变成同色纸上的印刷索引：线框图标 + 编号 + 标题条，

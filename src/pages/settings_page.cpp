@@ -73,6 +73,42 @@ int indexOfProvider(const std::string& key) {
     return 0;
 }
 
+constexpr uint16_t rgb565(int r, int g, int b) {
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (b >> 3));
+}
+
+uint16_t mix565(uint16_t a, uint16_t b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int ar = ((a >> 11) & 0x1F) << 3;
+    const int ag = ((a >> 5) & 0x3F) << 2;
+    const int ab = (a & 0x1F) << 3;
+    const int br = ((b >> 11) & 0x1F) << 3;
+    const int bg = ((b >> 5) & 0x3F) << 2;
+    const int bb = (b & 0x1F) << 3;
+    const int r = static_cast<int>(ar + (br - ar) * t);
+    const int g = static_cast<int>(ag + (bg - ag) * t);
+    const int bl = static_cast<int>(ab + (bb - ab) * t);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (bl >> 3));
+}
+
+// Modern settings palette: graphite with a cyan accent and amber values.
+constexpr uint16_t kBgTop = rgb565(7, 10, 15);
+constexpr uint16_t kBgBottom = rgb565(11, 17, 25);
+constexpr uint16_t kHeader = rgb565(8, 12, 18);
+constexpr uint16_t kHair = rgb565(28, 42, 54);
+constexpr uint16_t kTextColor = rgb565(204, 216, 228);
+constexpr uint16_t kDimColor = rgb565(112, 128, 144);
+constexpr uint16_t kAccent = rgb565(83, 199, 240);
+constexpr uint16_t kAccentDim = rgb565(58, 122, 148);
+constexpr uint16_t kValueColor = rgb565(255, 196, 92);
+constexpr uint16_t kValueBright = rgb565(255, 216, 138);
+constexpr uint16_t kSelColor = rgb565(14, 37, 51);
+constexpr uint16_t kPanelColor = rgb565(12, 19, 27);
+constexpr uint16_t kGreen = rgb565(123, 216, 160);
+constexpr uint16_t kWhite = rgb565(240, 246, 252);
+
 }  // namespace
 
 SettingsPage::SettingsPage(Framebuffer& fb) : fb_(fb) {}
@@ -408,7 +444,237 @@ void SettingsPage::drawIcon(Kind kind, int x, int y, uint16_t color) {
     }
 }
 
+void SettingsPage::ensureModernFonts() const {
+    if (modern_fonts_loaded_) return;
+    modern_fonts_loaded_ = true;
+    ui::loadRetroDisplay(modern_title_, 15);
+    ui::loadRetroText(modern_section_, 8);
+    ui::loadRetroText(modern_label_, 9);
+    ui::loadRetroDisplay(modern_value_, 9);
+    ui::loadRetroText(modern_small_, 7);
+    ui::loadRetroDisplay(modern_edit_, 18);
+}
+
+void SettingsPage::drawTtf(const TtfText& font, int x, int baseline,
+                           const char* text, uint16_t color) {
+    if (font.valid()) {
+        font.draw(fb_, x, baseline, text, color);
+    } else {
+        drawText(x, baseline - (FONT_6X8_HEIGHT - 1), text, color);
+    }
+}
+
+int SettingsPage::drawModernValue(int row_y, const char* text,
+                                  uint16_t color) {
+    int tw = 0;
+    if (modern_value_.valid()) {
+        tw = modern_value_.textWidth(text);
+    } else {
+        tw = static_cast<int>(std::strlen(text)) * (FONT_6X8_WIDTH + 1) - 1;
+    }
+    int x = 310 - tw;
+    if (x < 126) x = 126;
+    drawTtf(modern_value_, x, row_y + 10, text, color);
+    return x;
+}
+
+void SettingsPage::drawToggle(int x, int y, bool on) {
+    constexpr int tw = 24;
+    constexpr int th = 10;
+    const uint16_t track = on ? rgb565(23, 90, 69) : rgb565(28, 35, 43);
+    const uint16_t edge = on ? rgb565(44, 126, 99) : rgb565(42, 51, 64);
+    const uint16_t knob = on ? kGreen : rgb565(94, 108, 122);
+
+    // Pill outline, then the inset track.
+    fb_.fillRect(x + 1, y, tw - 2, 1, edge);
+    fb_.fillRect(x + 1, y + th - 1, tw - 2, 1, edge);
+    fb_.fillRect(x, y + 1, 1, th - 2, edge);
+    fb_.fillRect(x + tw - 1, y + 1, 1, th - 2, edge);
+    fb_.fillRect(x + 1, y + 1, tw - 2, th - 2, track);
+
+    const int kx = on ? x + tw - 9 : x + 1;
+    fb_.fillRect(kx + 1, y + 1, 6, th - 2, knob);
+    fb_.fillRect(kx + 2, y, 4, 1, knob);
+    fb_.fillRect(kx + 2, y + th - 1, 4, 1, knob);
+}
+
+void SettingsPage::renderModern() {
+    ensureModernFonts();
+    const int w = fb_.getWidth();
+    const int h = fb_.getHeight();
+
+    // Deep graphite gradient with a quiet header band.
+    for (int y = 0; y < h; ++y) {
+        const float t = (h > 1) ? static_cast<float>(y) / (h - 1) : 0.0f;
+        fb_.fillRect(0, y, w, 1, mix565(kBgTop, kBgBottom, t));
+    }
+    fb_.fillRect(0, 0, w, 32, kHeader);
+
+    // Header: overline, title, version and a cyan rule.
+    fb_.fillRect(10, 7, 2, 20, kAccent);
+    drawTtf(modern_small_, 18, 11, "SYSTEM CONFIGURATION", kAccentDim);
+    const char* version = "v" ZEROSDR_VERSION;
+    const int vw = modern_small_.valid()
+                       ? modern_small_.textWidth(version)
+                       : static_cast<int>(std::strlen(version)) * 7 - 1;
+    drawTtf(modern_small_, 310 - vw, 11, version, kDimColor);
+    drawTtf(modern_title_, 18, 27, "SETTINGS", kWhite);
+    fb_.fillRect(0, 32, w, 1, kHair);
+    fb_.fillRect(10, 32, 44, 1, kAccentDim);
+
+    const int content_top = 38;
+    const int footer_y = 155;
+    const int row_h = 13;
+    const int visible = (footer_y - content_top) / row_h;
+
+    int first = 0;
+    if (selected_ >= visible) first = selected_ - visible + 1;
+
+    for (int i = 0; i < visible; ++i) {
+        const int index = first + i;
+        if (index >= static_cast<int>(items_.size())) break;
+        const Item& item = items_[index];
+        const int y = content_top + i * row_h;
+
+        if (item.header) {
+            fb_.fillRect(10, y + 5, 3, 3, kAccentDim);
+            drawTtf(modern_section_, 18, y + 10, item.name.c_str(),
+                    kAccentDim);
+            const int tw = modern_section_.valid()
+                               ? modern_section_.textWidth(item.name.c_str())
+                               : static_cast<int>(item.name.size()) * 7;
+            const int lx = 18 + tw + 8;
+            if (lx < 310) fb_.fillRect(lx, y + 6, 310 - lx, 1, kHair);
+            continue;
+        }
+
+        const bool sel = index == selected_;
+        if (sel) {
+            fb_.fillRect(6, y, 308, 12, kSelColor);
+            fb_.fillRect(6, y, 2, 12, kAccent);
+        }
+
+        const bool hidden_page =
+            item.kind == Kind::PageVisibility && isHidden(item.name);
+        const uint16_t label_color =
+            sel ? kWhite : (hidden_page ? kDimColor : kTextColor);
+        drawTtf(modern_label_, 14, y + 10, item.name.c_str(), label_color);
+
+        char value[48] = "";
+        uint16_t value_color = sel ? kValueBright : kValueColor;
+        switch (item.kind) {
+            case Kind::Backlight:
+                if (backlight_ >= 0) {
+                    std::snprintf(value, sizeof(value), "%d/%d", backlight_,
+                                  backlightMax());
+                } else {
+                    std::snprintf(value, sizeof(value), "n/a");
+                }
+                break;
+            case Kind::Latitude:
+                std::snprintf(value, sizeof(value), "%.4f", latitude_);
+                break;
+            case Kind::Longitude:
+                std::snprintf(value, sizeof(value), "%.4f", longitude_);
+                break;
+            case Kind::Theme:
+                std::snprintf(value, sizeof(value), "%s",
+                              retro_theme_ ? "RETRO" : "MODERN");
+                value_color = retro_theme_ ? kValueColor : kAccent;
+                break;
+            case Kind::MapProvider:
+                std::snprintf(value, sizeof(value), "%s",
+                              kMapProviders[map_provider_].label);
+                break;
+            case Kind::AprsRegion:
+                std::snprintf(value, sizeof(value), "%s",
+                              kAprsRegions[aprs_region_].label);
+                break;
+            case Kind::PageVisibility:
+                break;
+            case Kind::Info:
+                std::snprintf(value, sizeof(value), "v%s", ZEROSDR_VERSION);
+                value_color = kDimColor;
+                break;
+            case Kind::Volume:
+            case Kind::MapEnabled:
+            case Kind::MapDim:
+                break;
+        }
+
+        if (item.kind == Kind::PageVisibility) {
+            drawToggle(284, y + 1, !isHidden(item.name));
+        } else if (value[0] != '\0') {
+            drawModernValue(y, value, value_color);
+        }
+    }
+
+    // Scroll position.
+    const int sb_x = 316;
+    const int sb_top = content_top;
+    const int sb_h = footer_y - content_top - 1;
+    fb_.fillRect(sb_x, sb_top, 2, sb_h, kHair);
+    const int total = static_cast<int>(items_.size());
+    if (total > visible) {
+        const int thumb_h = std::max(10, sb_h * visible / total);
+        const int max_first = std::max(1, total - visible);
+        const int thumb_y = sb_top + (sb_h - thumb_h) * first / max_first;
+        fb_.fillRect(sb_x, thumb_y, 2, thumb_h, kAccentDim);
+    }
+
+    // Footer key hints.
+    fb_.fillRect(0, footer_y, w, 1, kHair);
+    drawTtf(modern_small_, 10, 166,
+            "UP/DOWN SELECT   LEFT/RIGHT CHANGE   ENTER EDIT   ESC MENU",
+            kDimColor);
+
+    // Numeric editor.
+    if (editing_) {
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) fb_.blendPixel(x, y, 0x0000, 0.5f);
+        }
+        const int px = 36;
+        const int py = 44;
+        const int pw = 248;
+        const int ph = 84;
+        fb_.fillRect(px, py, pw, ph, kPanelColor);
+        fb_.drawRect(px, py, pw, ph, kHair);
+        fb_.fillRect(px, py, pw, 2, kAccent);
+
+        const char* label = (edit_kind_ == Kind::Latitude)
+                                ? "LATITUDE"
+                                : "LONGITUDE";
+        drawTtf(modern_section_, px + 12, py + 20, label, kAccent);
+        const char* range = (edit_kind_ == Kind::Latitude) ? "-90 .. 90"
+                                                           : "-180 .. 180";
+        const int rw = modern_small_.valid()
+                           ? modern_small_.textWidth(range)
+                           : static_cast<int>(std::strlen(range)) * 7 - 1;
+        drawTtf(modern_small_, px + pw - 12 - rw, py + 20, range,
+                kDimColor);
+
+        fb_.fillRect(px + 12, py + 52, pw - 24, 1, kHair);
+        fb_.fillRect(px + 12, py + 52, 44, 1, kAccentDim);
+        drawTtf(modern_edit_, px + 14, py + 47, edit_buffer_.c_str(),
+                kValueBright);
+        const int iw = modern_edit_.valid()
+                           ? modern_edit_.textWidth(edit_buffer_.c_str())
+                           : static_cast<int>(edit_buffer_.size()) * 7;
+        int cx = px + 14 + iw + 1;
+        if (cx > px + pw - 18) cx = px + pw - 18;
+        fb_.fillRect(cx, py + 28, 2, 20, kAccent);
+
+        drawTtf(modern_small_, px + 12, py + 72,
+                "ENTER APPLY   ESC CANCEL", kDimColor);
+    }
+}
+
 void SettingsPage::render() {
+    if (!ui::retro()) {
+        renderModern();
+        fb_.update();
+        return;
+    }
     const int w = fb_.getWidth();
     const int h = fb_.getHeight();
 

@@ -733,8 +733,10 @@ keeps running while it works.
 
 ![Settings page](../../images/settings.png)
 
-`Tab` → **Settings** (last tile), drawn in the same style as the SDR page.
-Everything is stored in `~/.config/zerosdr/config.json`.
+`Tab` → **Settings** (last tile). In MODERN it is a graphite panel set in
+IBM Plex Mono, with a cyan selection bar, amber values and pill switches for
+the page list; RETRO uses the amber paper sheet. Everything is stored in
+`~/.config/zerosdr/config.json`.
 
 | Section | Items |
 |---|---|
@@ -752,6 +754,8 @@ Everything is stored in `~/.config/zerosdr/config.json`.
   `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
   Scanner and ACARS, green for the APRS list/console, cyan for the AIS
   list/console, amber for the ADSB list, cool grey for the SAT list, amber for Settings too (with a reverse-video title bar in IBM Plex Mono).
+  The MODERN Settings page also uses IBM Plex Mono, on graphite with amber
+  values and cyan selection.
   Retro also uses IBM Plex Mono for the lists and the big readouts and
   B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
   falling back to the bitmap fonts when the packages are missing.

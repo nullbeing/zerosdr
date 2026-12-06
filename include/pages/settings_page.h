@@ -70,8 +70,14 @@ private:
     void beginEdit(Kind kind);
     void commitEdit();
     void render();
+    void renderModern();
     void drawText(int x, int y, const char* text, uint16_t color);
     void ensureTitleFont() const;
+    void ensureModernFonts() const;
+    void drawTtf(const TtfText& font, int x, int baseline, const char* text,
+                 uint16_t color);
+    int drawModernValue(int row_y, const char* text, uint16_t color);
+    void drawToggle(int x, int y, bool on);
     int drawValue(int y, const char* text, uint16_t color);
     void drawIcon(Kind kind, int x, int y, uint16_t color);
     void drawBar(int x, int y, int w, float value, uint16_t color);
@@ -98,6 +104,13 @@ private:
 
     mutable TtfText title_font_;
     mutable bool title_font_loaded_ = false;
+    mutable TtfText modern_title_;
+    mutable TtfText modern_section_;
+    mutable TtfText modern_label_;
+    mutable TtfText modern_value_;
+    mutable TtfText modern_small_;
+    mutable TtfText modern_edit_;
+    mutable bool modern_fonts_loaded_ = false;
     bool dirty_ = true;
     bool back_armed_ = false;
     float render_accum_ = 0.0f;
