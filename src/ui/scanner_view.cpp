@@ -37,15 +37,17 @@ constexpr int kScaleX = 112;
 constexpr int kTagX = 134;
 constexpr int kTagW = 56;
 constexpr int kInfoX = 196;
+constexpr int kInfoX2 = 244;
+constexpr int kInfoRight = 314;
 
 // Panels: readout on top, sweep strip, then the signal list.
 constexpr int kRule1 = 11;
 constexpr int kRule2 = 52;   // below the readout
-constexpr int kRule3 = 63;   // below the sweep strip
+constexpr int kRule3 = 62;   // below the sweep strip
 constexpr int kRule4 = 145;  // below the list
-constexpr int kHeaderY = 64;
-constexpr int kHeaderTickY = 69;
-constexpr int kHeaderLineY = 71;
+constexpr int kHeaderY = 63;
+constexpr int kHeaderTickY = 71;
+constexpr int kHeaderLineY = 72;
 constexpr int kScopeX = 150;
 constexpr int kScopeY = 14;
 constexpr int kScopeW = 166;
@@ -200,7 +202,7 @@ void ScannerView::drawTopBar(const ScannerSnapshot& snap) {
     fb_.fillRect(1, 1, chip_w, 9, chip);
     text(4, 2, label, kBg);
 
-    int x = chip_w + 6;
+    int x = 40;
     int live = 0;
     for (const ScannerRow& row : snap.rows) {
         if (row.age_s < 5.0 && !row.locked_out) ++live;
@@ -215,7 +217,27 @@ void ScannerView::drawTopBar(const ScannerSnapshot& snap) {
         const int tx = std::max(x, 184 - tw / 2 - 30);
         fb_.fillRect(tx - 3, 1, tw + 6, 9, kGhost);
         text(tx, 2, snap.toast.c_str(), kHi);
+    } else {
+        // Mode and tuned-signal id live in the top bar; the frequency
+        // readout below is just the big number and its unit.
+        const bool sweeping = snap.state == ScannerState::Scan;
+        const char* mode = scanner::modeName(snap.mode);
+        const int mw = textWidth(mode) + 4;
+        fb_.drawRect(x, 1, mw, 9, kMid);
+        text(x + 2, 2, mode, kAmber);
+        x += mw + 6;
+        if (!sweeping && snap.tuned_id) {
+            std::snprintf(buf, sizeof(buf), "SIG %u", snap.tuned_id);
+            text(x, 2, buf, kAmber);
+            x += textWidth(buf) + 6;
+        }
+        if (!sweeping && snap.fine_hz != 0) {
+            std::snprintf(buf, sizeof(buf), "F%+d", snap.fine_hz);
+            text(x, 2, buf, kMid);
+            x += textWidth(buf) + 6;
+        }
     }
+    (void)chip_w;
 
     // Right side: battery then clock.
     int rx = kW - 2 - textWidth("00:00:00");
@@ -237,16 +259,17 @@ void ScannerView::drawTopBar(const ScannerSnapshot& snap) {
 void ScannerView::drawSignals(const ScannerSnapshot& snap) {
     // Header: section name and the history time axis.
     text(kIdX, kHeaderY, "ID", kDim);
-    fb_.fillRect(kStripX, kHeaderLineY, kStripR - kStripX, 1, kFaint);
+    fb_.fillRect(0, kHeaderLineY, kW, 1, kFaint);
     for (int s = 0; s <= kSlots; s += 5) {
         const int tx = kStripR - s * kSlotW - 1;
-        fb_.fillRect(tx, kHeaderTickY, 1, 2, kDim);
+        fb_.fillRect(tx, kHeaderTickY, 1, 1, kDim);
     }
     text(kStripX + 1, kHeaderY, "20S", kDim);
     text(kStripR - 10 * kSlotW - 10, kHeaderY, "10S", kDim);
     text(kStripR - 12, kHeaderY, "0S", kDim);
-    text(kTagX + 8, kHeaderY, "MHZ", kDim);
-    text(kInfoX, kHeaderY, "LEVEL / AGE", kDim);
+    text(kTagX + 7, kHeaderY, "MHZ", kDim);
+    text(kInfoX, kHeaderY, "SNR", kDim);
+    text(kInfoRight - textWidth("AGE"), kHeaderY, "AGE", kDim);
 
     // Frequency scale for the whole scan range (top = highest).
     const int scale_top = kListTop;
@@ -372,9 +395,11 @@ void ScannerView::drawSignals(const ScannerSnapshot& snap) {
             text(kInfoX, cy - 3, "LOCKED OUT", kAlertDim);
         } else if (row.tuned) {
             text(kInfoX, cy - 3, "RF", kMid);
-            segmentBar(kInfoX + 13, cy - 3, 48, 7, snap.snr_db / 40.0f, kHi, kGhost);
-            text(kInfoX + 64, cy - 3, "AF", kMid);
-            segmentBar(kInfoX + 77, cy - 3, 45, 7, snap.af_level, kHi, kGhost);
+            segmentBar(kInfoX + 13, cy - 3, 24, 7,
+                       snap.snr_db / 40.0f, kHi, kGhost);
+            text(kInfoX2, cy - 3, "AF", kMid);
+            segmentBar(kInfoX2 + 13, cy - 3, 57, 7, snap.af_level, kHi,
+                       kGhost);
         } else {
             std::snprintf(buf, sizeof(buf), "SNR%3.0f", row.snr_db);
             text(kInfoX, cy - 3, buf, ink);
@@ -385,13 +410,13 @@ void ScannerView::drawSignals(const ScannerSnapshot& snap) {
             } else {
                 std::snprintf(buf, sizeof(buf), "%3.0fM AGO", row.age_s / 60.0);
             }
-            text(kInfoX + 48, cy - 3, buf, fresh ? kMid : kDim);
+            text(kInfoRight - textWidth(buf), cy - 3, buf,
+                 fresh ? kMid : kDim);
         }
     }
 }
 
 void ScannerView::drawReadout(const ScannerSnapshot& snap) {
-    char buf[40];
     const bool sweeping = snap.state == ScannerState::Scan;
     const uint32_t hz = sweeping ? snap.sweep_hz : snap.tuned_hz;
     uint16_t big = kHi;
@@ -411,22 +436,6 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     }
 
     text(mhz_x, 31, "MHZ", kDim);
-
-    // Mode chip and signal id above the digits.
-    const char* mode = scanner::modeName(snap.mode);
-    const int mw = textWidth(mode) + 4;
-    fb_.drawRect(3, 12, mw, 10, kMid);
-    text(5, 13, mode, kAmber);
-    int info_x = 3 + mw + 6;
-    if (!sweeping && snap.tuned_id) {
-        std::snprintf(buf, sizeof(buf), "SIG %u", snap.tuned_id);
-        text(info_x, 13, buf, kAmber);
-        info_x += textWidth(buf) + 8;
-    }
-    if (!sweeping && snap.fine_hz != 0) {
-        std::snprintf(buf, sizeof(buf), "F%+d", snap.fine_hz);
-        text(info_x, 13, buf, kMid);
-    }
 
     // Audio scope on the top right.
     const int cx0 = kScopeX + 2;
@@ -504,21 +513,25 @@ void ScannerView::drawSweep(const ScannerSnapshot& snap) {
         case ScannerState::Hold:
             std::snprintf(buf, sizeof(buf), "HOLD SNR%2.0f %.1fS",
                           std::max(0.0f, snap.snr_db), snap.duration_s);
-            bar = false;
+            frac = std::clamp(snap.snr_db / 60.0f, 0.0f, 1.0f);
             color = kAmber;
             break;
         case ScannerState::Lock:
             std::snprintf(buf, sizeof(buf), "LOCK SNR%2.0f %.1fS",
                           std::max(0.0f, snap.snr_db), snap.duration_s);
-            bar = false;
+            frac = std::clamp(snap.snr_db / 60.0f, 0.0f, 1.0f);
             color = kAmber;
             break;
         default:
             bar = false;
             break;
     }
-    if (buf[0]) text(3, 54, buf, color);
-    if (bar) segmentBar(bx, by, bw, 4, frac, color, kGhost);
+    if (buf[0]) text(3, 53, buf, color);
+    if (bar) {
+        const int bar_x = std::max(bx, 3 + textWidth(buf) + 6);
+        const int bar_w = (bx + bw) - bar_x;
+        if (bar_w > 0) segmentBar(bar_x, by, bar_w, 4, frac, color, kGhost);
+    }
 }
 
 void ScannerView::drawParams(const ScannerSnapshot& snap) {
