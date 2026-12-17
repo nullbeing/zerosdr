@@ -401,8 +401,8 @@ void ScannerView::drawReadout(const ScannerSnapshot& snap) {
     const std::string f = hz ? mhz(hz) : std::string("---.---");
 
     int mhz_x = 0;
-    if (ui::retro()) ensureBigFont();
-    if (ui::retro() && big_font_.valid()) {
+    ensureBigFont();
+    if (big_font_.valid()) {
         big_font_.draw(fb_, 4, 40, f.c_str(), big);
         mhz_x = 4 + big_font_.textWidth(f.c_str()) + 4;
     } else {
@@ -587,7 +587,6 @@ void ScannerView::drawHelp() {
         {"G", "GAIN AUTO / MANUAL STEPS"},
         {"T", "HANG TIME BEFORE MOVING ON"},
         {"M", "MUTE"},
-        {"I", "INVERSE VIDEO"},
         {"R", "PRESETS / ALL / ADD / RANGE"},
         {"TAB  FN+D/S", "PAGE MENU   VOLUME"},
         {"FN+P  HOLD ESC", "SCREENSHOT  EXIT"},
@@ -673,17 +672,10 @@ void ScannerView::drawEditor(const ScannerEditorState& ed) {
 }
 
 void ScannerView::finishFrame() {
-    if (inverted_) invertScreen();
-}
-
-void ScannerView::invertScreen() {
     ui::applyPaper(fb_, ui::Paper::Amber);
 }
 
 void ScannerView::ensureBigFont() {
-    const int want = ui::retro() ? 1 : 0;
-    if (big_font_theme_ == want) return;
-    big_font_theme_ = want;
-    big_font_.reset();
-    if (want) ui::loadRetroDisplay(big_font_, 24);
+    if (big_font_.valid()) return;
+    ui::loadRetroDisplay(big_font_, 24);
 }

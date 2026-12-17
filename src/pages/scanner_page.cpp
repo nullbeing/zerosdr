@@ -1,5 +1,4 @@
 #include "pages/scanner_page.h"
-#include "ui/ui_theme.h"
 
 #include "app_config.h"
 
@@ -219,7 +218,6 @@ std::string ScannerPage::nextUserName() const {
 
 void ScannerPage::onEnter() {
     std::cout << "ScannerPage: entering" << std::endl;
-    view_.setInverted(ui::retro());
     if (!wfm_inited_) {
         wfm_inited_ = true;
         wfm_demod_.setMode(AudioDemodulator::MODE_FM);
@@ -1025,10 +1023,6 @@ bool ScannerPage::handleKey(AppKeyCode key) {
     switch (key) {
         case APPKEY_H:
             help_visible_ = true;
-            return true;
-        case APPKEY_I:
-            view_.setInverted(!view_.isInverted());
-            showToast(view_.isInverted() ? "INVERSE VIDEO" : "NORMAL VIDEO");
             return true;
         case APPKEY_SPACE:
             if (!tuned) {

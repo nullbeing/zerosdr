@@ -90,10 +90,8 @@ public:
     void drawHelp();
     void drawEditor(const ScannerEditorState& editor);
 
-    // Experimental inverse-amber mode: bright paper, dark phosphor.
-    void setInverted(bool on) { inverted_ = on; }
-    bool isInverted() const { return inverted_; }
-    // Call once after every layer of the frame has been drawn.
+    // Converts the amber layer into the paper/ink RETRO look. Call once after
+    // every layer of the frame has been drawn.
     void finishFrame();
 
     static constexpr int kVisibleRows = 7;
@@ -114,13 +112,10 @@ private:
     void segmentBar(int x, int y, int w, int h, float fraction, uint16_t on,
                     uint16_t off);
     void brackets(int x, int y, int w, int h, uint16_t color);
-    void invertScreen();
     void ensureBigFont();
 
     Framebuffer& fb_;
-    bool inverted_ = false;
     TtfText big_font_;
-    int big_font_theme_ = -1;
 };
 
 #endif  // SCANNER_VIEW_H

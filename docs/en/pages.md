@@ -504,8 +504,8 @@ and ZeroSDR plays it through ALSA. Reception works offline.
 ![Scanner with a live signal list](../../images/scanner.png)
 
 `Tab` → **Scanner** (second row, after AIS/APRS). An amber,
-tape-deck styled scanner built for finding signals with as few key presses
-as possible.
+tape-deck styled scanner, always drawn in the paper RETRO look, built for
+finding signals with as few key presses as possible.
 
 - The top strip shows the scanner state (`SCAN`, `LOCK`, `HANG`, `HOLD`),
   how many signals are live, battery and clock.
@@ -779,7 +779,8 @@ the page list; RETRO uses the amber paper sheet. Everything is stored in
   draws them on the amber sheet with ink traces, thermal waterfalls and
   reverse-video status bars. The FAX page follows the switch: RETRO
   gives it amber paper with a thermal-grey waterfall and a paper/ink duotone
-  chart; MODERN keeps the dark instrument palette. The Scanner `I` key still toggles
-  paper in place.
+  chart; MODERN keeps the dark instrument palette. The Scanner always uses
+  the amber paper style; its old dark phosphor mode and the `I` inverse-video
+  key are gone.
 - The map background is always on; only its source can change.
 - `ESC` returns to the SDR page.
