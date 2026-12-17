@@ -66,6 +66,25 @@ private:
     const char* demodName() const;
 
     void render();
+    void renderModern();
+    void renderModernList();
+    void renderModernSky();
+    void renderModernTrack();
+    void renderModernImage();
+    void renderModernHelp();
+    void drawModernHeader(const char* overline, const char* title,
+                          const char* right_top, const char* right_bottom,
+                          uint16_t right_top_color,
+                          uint16_t right_bottom_color);
+    void drawModernFooter(const char* left, const char* right,
+                          uint16_t left_color, uint16_t right_color);
+    void ensureModernFonts() const;
+    void drawMText(const TtfText& font, int x, int baseline,
+                   const char* text, uint16_t color);
+    int mWidth(const TtfText& font, const char* text) const;
+    void drawMRight(const TtfText& font, int right, int baseline,
+                    const char* text, uint16_t color);
+    void renderModernLrptSpectrum();
     void renderList();
     void renderSky();
     void renderTrack();
@@ -119,6 +138,13 @@ private:
     bool ui_font_loaded_ = false;
     TtfText freq_font_;
     int freq_font_theme_ = -1;  // -1 unloaded, 0 modern, 1 retro
+    mutable TtfText m_title_;
+    mutable TtfText m_section_;
+    mutable TtfText m_label_;
+    mutable TtfText m_value_;
+    mutable TtfText m_small_;
+    mutable TtfText m_big_;
+    mutable bool m_fonts_loaded_ = false;
 
     // Tracking (RTL-SDR + demodulator)
     AudioDemodulator demod_;

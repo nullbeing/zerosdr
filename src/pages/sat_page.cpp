@@ -78,6 +78,90 @@ void formatMhz(uint32_t hz, char* buffer, size_t size) {
     }
 }
 
+constexpr uint16_t rgb565(int r, int g, int b) {
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (b >> 3));
+}
+
+uint16_t mix565(uint16_t a, uint16_t b, float t) {
+    t = std::max(0.0f, std::min(1.0f, t));
+    const int ar = ((a >> 11) & 0x1F) << 3;
+    const int ag = ((a >> 5) & 0x3F) << 2;
+    const int ab = (a & 0x1F) << 3;
+    const int br = ((b >> 11) & 0x1F) << 3;
+    const int bg = ((b >> 5) & 0x3F) << 2;
+    const int bb = (b & 0x1F) << 3;
+    const int r = static_cast<int>(ar + (br - ar) * t);
+    const int g = static_cast<int>(ag + (bg - ag) * t);
+    const int bl = static_cast<int>(ab + (bb - ab) * t);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (bl >> 3));
+}
+
+// Palette shared with the MODERN Settings/ADSB/ACARS pages.
+constexpr uint16_t kBgTop = rgb565(7, 10, 15);
+constexpr uint16_t kBgBottom = rgb565(11, 17, 25);
+constexpr uint16_t kHeader = rgb565(8, 12, 18);
+constexpr uint16_t kHair = rgb565(28, 42, 54);
+constexpr uint16_t kTextColor = rgb565(204, 216, 228);
+constexpr uint16_t kDimColor = rgb565(112, 128, 144);
+constexpr uint16_t kAccent = rgb565(83, 199, 240);
+constexpr uint16_t kAccentDim = rgb565(58, 122, 148);
+constexpr uint16_t kValueColor = rgb565(255, 196, 92);
+constexpr uint16_t kValueBright = rgb565(255, 216, 138);
+constexpr uint16_t kSelColor = rgb565(14, 37, 51);
+constexpr uint16_t kPanelColor = rgb565(12, 19, 27);
+constexpr uint16_t kGreen = rgb565(123, 216, 160);
+constexpr uint16_t kRed = rgb565(255, 123, 114);
+constexpr uint16_t kWhite = rgb565(240, 246, 252);
+
+void drawOrbitGlyph(Framebuffer& fb, int cx, int cy) {
+    constexpr int r = 18;
+    for (int a = 0; a < 360; a += 2) {
+        const double rad = a * kPi / 180.0;
+        fb.drawPixel(cx + static_cast<int>(std::lround(std::sin(rad) * r)),
+                     cy - static_cast<int>(std::lround(std::cos(rad) * r)),
+                     kAccentDim);
+    }
+    for (int a = 0; a < 360; a += 4) {
+        const double rad = a * kPi / 180.0;
+        const int rr = 10;
+        fb.drawPixel(cx + static_cast<int>(std::lround(std::sin(rad) * rr)),
+                     cy - static_cast<int>(std::lround(std::cos(rad) * rr)),
+                     kHair);
+    }
+    const double sat_rad = 35.0 * kPi / 180.0;
+    const int sx = cx + static_cast<int>(std::lround(std::sin(sat_rad) * r));
+    const int sy = cy - static_cast<int>(std::lround(std::cos(sat_rad) * r));
+    fb.fillRect(sx - 1, sy - 1, 3, 3, kValueColor);
+    fb.fillRect(cx - 1, cy - 1, 3, 3, kAccent);
+}
+
+std::string truncateName(const std::string& name, size_t max_chars) {
+    if (name.size() <= max_chars || max_chars < 3) return name;
+    return name.substr(0, max_chars - 2) + "..";
+}
+
+uint16_t modernHeatColor(float t) {
+    t = std::max(0.0f, std::min(1.0f, t));
+    static const float stops[5][3] = {
+        {7.0f, 10.0f, 15.0f},   {24.0f, 70.0f, 96.0f},
+        {83.0f, 199.0f, 240.0f}, {255.0f, 196.0f, 92.0f},
+        {255.0f, 250.0f, 235.0f},
+    };
+    const float p = t * 4.0f;
+    const int i = std::min(3, static_cast<int>(p));
+    const float f = p - i;
+    const int r = static_cast<int>(stops[i][0] +
+                                   (stops[i + 1][0] - stops[i][0]) * f);
+    const int g = static_cast<int>(stops[i][1] +
+                                   (stops[i + 1][1] - stops[i][1]) * f);
+    const int b = static_cast<int>(stops[i][2] +
+                                   (stops[i + 1][2] - stops[i][2]) * f);
+    return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                 (b >> 3));
+}
+
 // Heat palette for the LRPT waterfall: black -> blue -> cyan -> yellow -> red.
 uint16_t heatColor(float t) {
     t = std::max(0.0f, std::min(1.0f, t));
@@ -99,12 +183,17 @@ uint16_t heatColor(float t) {
 
 // Azimuth/elevation in degrees -> pixel on the polar plot. `rotation` is the
 // compass heading placed at the top (0 = north up).
-void skyPoint(double az, double el, double rotation, int& x, int& y) {
+void skyPointAt(double az, double el, double rotation, int cx, int cy,
+                int radius, int& x, int& y) {
     el = std::max(0.0, std::min(90.0, el));
-    const double r = kPlotRadius * (90.0 - el) / 90.0;
+    const double r = radius * (90.0 - el) / 90.0;
     const double rad = (az - rotation) * kPi / 180.0;
-    x = kPlotCx + static_cast<int>(std::lround(std::sin(rad) * r));
-    y = kPlotCy - static_cast<int>(std::lround(std::cos(rad) * r));
+    x = cx + static_cast<int>(std::lround(std::sin(rad) * r));
+    y = cy - static_cast<int>(std::lround(std::cos(rad) * r));
+}
+
+void skyPoint(double az, double el, double rotation, int& x, int& y) {
+    skyPointAt(az, el, rotation, kPlotCx, kPlotCy, kPlotRadius, x, y);
 }
 
 }  // namespace
@@ -876,7 +965,853 @@ std::string SatPage::tleAge() const {
     return buffer;
 }
 
+void SatPage::ensureModernFonts() const {
+    if (m_fonts_loaded_) return;
+    m_fonts_loaded_ = true;
+    ui::loadRetroDisplay(m_title_, 17);
+    ui::loadRetroText(m_section_, 10);
+    ui::loadRetroDisplay(m_label_, 11);
+    ui::loadRetroText(m_value_, 9);
+    ui::loadRetroText(m_small_, 8);
+    ui::loadRetroDisplay(m_big_, 24);
+}
+
+void SatPage::drawMText(const TtfText& font, int x, int baseline,
+                        const char* text, uint16_t color) {
+    if (text == nullptr || *text == '\0') return;
+    if (font.valid()) {
+        font.draw(fb_, x, baseline, text, color);
+    } else {
+        drawText(x, baseline - 7, text, color);
+    }
+}
+
+int SatPage::mWidth(const TtfText& font, const char* text) const {
+    if (text == nullptr) return 0;
+    if (font.valid()) return font.textWidth(text);
+    return static_cast<int>(std::strlen(text)) * 7 - 1;
+}
+
+void SatPage::drawMRight(const TtfText& font, int right, int baseline,
+                         const char* text, uint16_t color) {
+    drawMText(font, right - mWidth(font, text), baseline, text, color);
+}
+
+void SatPage::drawModernHeader(const char* overline, const char* title,
+                               const char* right_top, const char* right_bottom,
+                               uint16_t right_top_color,
+                               uint16_t right_bottom_color) {
+    fb_.fillRect(0, 0, 320, 34, kHeader);
+    fb_.fillRect(10, 8, 2, 22, kAccent);
+    drawMText(m_small_, 18, 12, overline, kAccentDim);
+    drawMText(m_title_, 18, 30, title, kWhite);
+    if (right_top != nullptr && *right_top != '\0') {
+        drawMRight(m_label_, 310, 15, right_top, right_top_color);
+    }
+    if (right_bottom != nullptr && *right_bottom != '\0') {
+        drawMRight(m_small_, 310, 27, right_bottom, right_bottom_color);
+    }
+    fb_.fillRect(0, 34, 320, 1, kHair);
+    fb_.fillRect(10, 34, 44, 1, kAccentDim);
+}
+
+void SatPage::drawModernFooter(const char* left, const char* right,
+                               uint16_t left_color, uint16_t right_color) {
+    fb_.fillRect(0, 151, 320, 1, kHair);
+    if (left != nullptr && *left != '\0') {
+        drawMText(m_small_, 10, 166, left, left_color);
+    }
+    if (right != nullptr && *right != '\0') {
+        drawMRight(m_small_, 310, 166, right, right_color);
+    }
+}
+
+void SatPage::renderModern() {
+    ensureModernFonts();
+    for (int y = 0; y < 170; ++y) {
+        const float t = static_cast<float>(y) / 169.0f;
+        fb_.fillRect(0, y, 320, 1, mix565(kBgTop, kBgBottom, t));
+    }
+    switch (view_) {
+        case View::List: renderModernList(); break;
+        case View::Sky: renderModernSky(); break;
+        case View::Track: renderModernTrack(); break;
+        case View::Image: renderModernImage(); break;
+    }
+    if (help_) renderModernHelp();
+}
+
+void SatPage::renderModernList() {
+    const int count = static_cast<int>(catalog_.satellites.size());
+    const std::string age = tleAge();
+    char right_top[32];
+    std::snprintf(right_top, sizeof(right_top), "%d SATS", count);
+    drawModernHeader("TLE ORBIT  NEXT 24H", "SAT", right_top, age.c_str(),
+                     kValueColor, kDimColor);
+
+    drawMText(m_small_, 12, 44, "SATELLITE", kAccentDim);
+    drawMRight(m_small_, 212, 44, "NEXT", kAccentDim);
+    drawMRight(m_small_, 266, 44, "EL", kAccentDim);
+    drawMRight(m_small_, 308, 44, "AZ", kAccentDim);
+    fb_.fillRect(0, 45, 320, 1, kHair);
+    fb_.fillRect(10, 45, 34, 1, kAccentDim);
+
+    const double now_d = static_cast<double>(std::time(nullptr));
+    if (count == 0) {
+        drawOrbitGlyph(fb_, 160, 82);
+        const char* line1 = "NO TLE DATA";
+        drawMText(m_label_, 160 - mWidth(m_label_, line1) / 2, 116, line1,
+                  kDimColor);
+        std::string line2 = status_.empty()
+                                ? "PRESS S TO UPDATE OVER WI-FI"
+                                : truncateName(status_, 38);
+        drawMText(m_small_, 160 - mWidth(m_small_, line2.c_str()) / 2, 132,
+                  line2.c_str(), kDimColor);
+        drawModernFooter("UP/DN SELECT  ENTER SKY  T TRACK  S TLE  H HELP",
+                         nullptr, kDimColor, kDimColor);
+        return;
+    }
+
+    constexpr int kModernRows = 7;
+    constexpr int kListTop = 46;
+    constexpr int kRowH = 15;
+    if (selected_ < first_) first_ = selected_;
+    if (selected_ >= first_ + kModernRows) first_ = selected_ - kModernRows + 1;
+    if (first_ < 0) first_ = 0;
+    const int max_first = std::max(0, count - kModernRows);
+    if (first_ > max_first) first_ = max_first;
+
+    for (int i = 0; i < kModernRows; ++i) {
+        const int index = first_ + i;
+        if (index >= count) break;
+        const int y = kListTop + i * kRowH;
+        const bool sel = index == selected_;
+        const bool has = has_pass_[(size_t)index] != 0;
+        if (sel) {
+            fb_.fillRect(6, y, 308, 14, kSelColor);
+            fb_.fillRect(6, y, 2, 14, kAccent);
+        }
+
+        const std::string name =
+            truncateName(catalog_.satellites[(size_t)index].name(), 18);
+        const uint16_t name_color =
+            sel ? kWhite : (has ? kTextColor : kDimColor);
+        drawMText(m_label_, 12, y + 11, name.c_str(), name_color);
+        if (has && sunlit_[(size_t)index]) {
+            const int nx = 12 + mWidth(m_label_, name.c_str()) + 5;
+            fb_.fillRect(nx, y + 6, 3, 3, kValueColor);
+        }
+
+        const std::string when = countdownText((size_t)index);
+        const bool in_pass = has &&
+            now_d >= passes_[(size_t)index].aos &&
+            now_d <= passes_[(size_t)index].los;
+        const uint16_t when_color =
+            !has ? kDimColor : (in_pass ? kGreen : kValueColor);
+        drawMRight(m_value_, 212, y + 11, when.c_str(), when_color);
+
+        char el_text[8];
+        if (has) {
+            std::snprintf(el_text, sizeof(el_text), "%.0f",
+                          passes_[(size_t)index].max_el);
+        } else {
+            std::snprintf(el_text, sizeof(el_text), "--");
+        }
+        drawMRight(m_value_, 266, y + 11, el_text,
+                   has ? kTextColor : kDimColor);
+        const char* az = has ? compass(passes_[(size_t)index].aos_az) : "--";
+        drawMRight(m_value_, 308, y + 11, az,
+                   has ? kTextColor : kDimColor);
+    }
+
+    fb_.fillRect(316, kListTop, 2, kModernRows * kRowH, kHair);
+    if (count > kModernRows) {
+        const int track_h = kModernRows * kRowH;
+        const int thumb_h = std::max(12, track_h * kModernRows / count);
+        const int thumb_y = kListTop + (track_h - thumb_h) * first_ /
+                                          std::max(1, max_first);
+        fb_.fillRect(316, thumb_y, 2, thumb_h, kAccentDim);
+    }
+
+    char footer[80];
+    uint16_t footer_color = kDimColor;
+    if (!status_.empty() &&
+        (status_until_ == 0 || now_d < status_until_)) {
+        std::snprintf(footer, sizeof(footer), "%d SATS  %s", count,
+                      status_.c_str());
+        footer_color = kAccent;
+    } else {
+        std::snprintf(footer, sizeof(footer),
+                      "UP/DN SELECT  ENTER SKY  T TRACK  S TLE  H HELP");
+    }
+    drawModernFooter(footer, nullptr, footer_color, kDimColor);
+}
+
+void SatPage::renderModernImage() {
+    const int count = static_cast<int>(catalog_.satellites.size());
+    std::string name;
+    if (selected_ >= 0 && selected_ < count) {
+        name = truncateName(catalog_.satellites[(size_t)selected_].name(), 18);
+    }
+    char overline[64];
+    if (name.empty()) {
+        std::snprintf(overline, sizeof(overline), "METEOR LRPT");
+    } else {
+        std::snprintf(overline, sizeof(overline), "METEOR LRPT  %s",
+                      name.c_str());
+    }
+    char right_top[32];
+    if (!lrpt_image_.empty()) {
+        std::snprintf(right_top, sizeof(right_top), "%d x %d",
+                      lrpt_image_w_, lrpt_image_h_);
+    } else {
+        std::snprintf(right_top, sizeof(right_top), "%s",
+                      lrpt_decoding_ ? "DECODING" : "NO IMAGE");
+    }
+    const double now_d = static_cast<double>(std::time(nullptr));
+    const bool status_active =
+        !lrpt_status_.empty() && now_d < lrpt_status_until_;
+    char right_bottom[32];
+    if (status_active) {
+        std::snprintf(right_bottom, sizeof(right_bottom), "%s",
+                      truncateName(lrpt_status_, 24).c_str());
+    } else {
+        std::snprintf(right_bottom, sizeof(right_bottom), "%s",
+                      tleAge().c_str());
+    }
+    drawModernHeader(overline, "IMAGE", right_top, right_bottom,
+                     kValueColor, kDimColor);
+
+    if (lrpt_image_.empty()) {
+        drawOrbitGlyph(fb_, 160, 80);
+        const char* line1 = lrpt_decoding_ ? "DECODING LRPT..." : "NO LRPT IMAGE";
+        drawMText(m_label_, 160 - mWidth(m_label_, line1) / 2, 116, line1,
+                  kDimColor);
+        const char* line2 = "RECORD A METEOR PASS, THEN WAIT";
+        drawMText(m_small_, 160 - mWidth(m_small_, line2) / 2, 132, line2,
+                  kDimColor);
+    } else {
+        const int top = 38;
+        const int bottom = 151;
+        const int avail_w = 320;
+        const int avail_h = bottom - top;
+        const float scale = std::min(
+            static_cast<float>(avail_w) / lrpt_image_w_,
+            static_cast<float>(avail_h) / lrpt_image_h_);
+        const int dst_w = std::max(1, static_cast<int>(lrpt_image_w_ * scale));
+        const int dst_h = std::max(1, static_cast<int>(lrpt_image_h_ * scale));
+        const int ox = (avail_w - dst_w) / 2;
+        const int oy = top + (avail_h - dst_h) / 2;
+        for (int y = 0; y < dst_h; ++y) {
+            const int sy =
+                std::min(lrpt_image_h_ - 1, static_cast<int>(y / scale));
+            for (int x = 0; x < dst_w; ++x) {
+                const int sx =
+                    std::min(lrpt_image_w_ - 1, static_cast<int>(x / scale));
+                const size_t idx =
+                    (static_cast<size_t>(sy) * lrpt_image_w_ + sx) * 3;
+                const uint8_t r = lrpt_image_[idx];
+                const uint8_t g = lrpt_image_[idx + 1];
+                const uint8_t b = lrpt_image_[idx + 2];
+                const uint16_t pixel = static_cast<uint16_t>(
+                    ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+                fb_.drawPixel(ox + x, oy + y, pixel);
+            }
+        }
+    }
+
+    char footer[80];
+    uint16_t footer_color = kDimColor;
+    if (status_active) {
+        std::snprintf(footer, sizeof(footer), "%s",
+                      truncateName(lrpt_status_, 42).c_str());
+        footer_color = kAccent;
+    } else {
+        std::snprintf(footer, sizeof(footer),
+                      "L TRACK  U DELETE IQ  T STOP  H HELP");
+    }
+    drawModernFooter(footer, nullptr, footer_color, kDimColor);
+}
+
+void SatPage::renderModernHelp() {
+    for (int y = 0; y < 170; ++y) {
+        for (int x = 0; x < 320; ++x) {
+            fb_.blendPixel(x, y, 0x0000, 0.5f);
+        }
+    }
+    const int px = 20;
+    const int py = 12;
+    const int pw = 280;
+    const int ph = 146;
+    fb_.fillRect(px, py, pw, ph, kPanelColor);
+    fb_.drawRect(px, py, pw, ph, kHair);
+    fb_.fillRect(px, py, pw, 2, kAccent);
+
+    const bool on_track = view_ == View::Track || view_ == View::Image;
+    drawMText(m_section_, px + 12, py + 22,
+              on_track ? "TRACK KEYS" : "SAT KEYS", kAccent);
+
+    static const char* const browse_keys[] = {
+        "UP/DOWN", "ENTER", "T", "S", "ESC", "0", "TAB", "H", "HOLD ESC",
+    };
+    static const char* const browse_actions[] = {
+        "SELECT SATELLITE", "LIST / SKY VIEW", "TRACK (TAKES THE SDR)",
+        "UPDATE TLE (WI-FI)", "BACK TO LIST / MENU", "ZERO COMPASS (NORTH)",
+        "MENU", "CLOSE", "EXIT",
+    };
+    static const char* const track_keys[] = {
+        "T / ENTER", "ESC", "L", "U", "D", "P", "SPACE", "A", "+ / -  G",
+        "0-9 . ENTER",
+    };
+    static const char* const track_actions[] = {
+        "STOP TRACKING", "STOP + LIST", "LRPT IMAGE (METEOR)",
+        "DISCARD LRPT REC", "NFM / USB / AM", "DOPPLER ON/OFF",
+        "MUTE / UNMUTE", "AUDIO AGC", "GAIN / AGC", "SET DOWNLINK MHz",
+    };
+    const char* const* keys = on_track ? track_keys : browse_keys;
+    const char* const* actions = on_track ? track_actions : browse_actions;
+    const size_t rows = on_track ? 10 : 9;
+    for (size_t i = 0; i < rows; ++i) {
+        const int baseline = py + 38 + static_cast<int>(i) * 11;
+        drawMText(m_value_, px + 12, baseline, keys[i], kValueColor);
+        drawMText(m_value_, px + 112, baseline, actions[i], kTextColor);
+    }
+}
+
+void SatPage::renderModernSky() {
+    const int count = static_cast<int>(catalog_.satellites.size());
+    const std::string age = tleAge();
+    char overline[64];
+    std::snprintf(overline, sizeof(overline), "ORBIT PASS  %s", age.c_str());
+    char right_top[32];
+    char right_bottom[40];
+    const bool live = compass_enabled_ && imu_.hasHeading();
+    if (sky_heading_up_) {
+        if (live) {
+            std::snprintf(right_top, sizeof(right_top), "HDG %03.0f",
+                          imu_.heading());
+        } else {
+            std::snprintf(right_top, sizeof(right_top), "NO COMPASS");
+        }
+        std::snprintf(right_bottom, sizeof(right_bottom),
+                      "I: NORTH   0: ZERO");
+    } else {
+        std::snprintf(right_top, sizeof(right_top), "NORTH UP");
+        if (live) {
+            std::snprintf(right_bottom, sizeof(right_bottom),
+                          "HDG %03.0f  I: HEADING", imu_.heading());
+        } else {
+            std::snprintf(right_bottom, sizeof(right_bottom), "I: HEADING");
+        }
+    }
+    drawModernHeader(overline, "SKY", right_top, right_bottom,
+                     sky_heading_up_ ? kValueColor : kAccent, kDimColor);
+
+    if (count == 0 || selected_ < 0 || selected_ >= count) return;
+
+    constexpr int cx = 68;
+    constexpr int cy = 101;
+    constexpr int radius = 55;
+    const int label_radius = radius + 6;
+    const float rot = sky_rotation_;
+
+    for (int step = 1; step <= 3; ++step) {
+        const double el = (step == 3) ? 0.0 : (step == 2 ? 30.0 : 60.0);
+        if (step == 3) {
+            int px = 0, py = 0;
+            skyPointAt(0.0, 0.0, 0.0, cx, cy, radius, px, py);
+            for (int a = 1; a <= 360; ++a) {
+                int x = 0, y = 0;
+                skyPointAt(static_cast<double>(a), 0.0, 0.0, cx, cy, radius,
+                           x, y);
+                fb_.drawLine(px, py, x, y, kAccentDim);
+                px = x;
+                py = y;
+            }
+        } else {
+            for (int a = 0; a < 360; ++a) {
+                if ((a / 4) % 2) continue;
+                int x = 0, y = 0;
+                skyPointAt(static_cast<double>(a), el, 0.0, cx, cy, radius,
+                           x, y);
+                fb_.drawPixel(x, y, kAccentDim);
+            }
+        }
+    }
+
+    for (int a = 0; a < 360; a += 15) {
+        const int len = (a % 30 == 0) ? 6 : 3;
+        const double rad = (a - rot) * kPi / 180.0;
+        const int x1 = cx + static_cast<int>(std::lround(
+                           std::sin(rad) * (radius - len)));
+        const int y1 = cy - static_cast<int>(std::lround(
+                           std::cos(rad) * (radius - len)));
+        const int x2 = cx + static_cast<int>(std::lround(
+                           std::sin(rad) * radius));
+        const int y2 = cy - static_cast<int>(std::lround(
+                           std::cos(rad) * radius));
+        fb_.drawLine(x1, y1, x2, y2, kAccentDim);
+    }
+
+    static const char* const kCardinals[4] = {"N", "E", "S", "W"};
+    for (int i = 0; i < 4; ++i) {
+        const double rad = (i * 90.0 - rot) * kPi / 180.0;
+        const int tx = cx + static_cast<int>(std::lround(
+                               std::sin(rad) * label_radius));
+        const int ty = cy - static_cast<int>(std::lround(
+                               std::cos(rad) * label_radius));
+        const int tw = mWidth(m_small_, kCardinals[i]);
+        int x = std::max(2, std::min(144 - tw, tx - tw / 2));
+        int baseline = std::max(44, std::min(166, ty + 3));
+        drawMText(m_small_, x, baseline, kCardinals[i], kTextColor);
+    }
+
+    for (int step = 1; step <= 2; ++step) {
+        const int r = radius * step / 3;
+        const int x = cx - static_cast<int>(r * 0.7071) - 12;
+        const int baseline = cy + static_cast<int>(r * 0.7071) + 3;
+        drawMText(m_small_, x, baseline, step == 1 ? "60" : "30", kDimColor);
+    }
+
+    fb_.drawPixel(cx, cy, kDimColor);
+    fb_.drawPixel(cx - 2, cy, kDimColor);
+    fb_.drawPixel(cx + 2, cy, kDimColor);
+    fb_.drawPixel(cx, cy - 2, kDimColor);
+    fb_.drawPixel(cx, cy + 2, kDimColor);
+
+    // Divider between the sky plot and the pass panel.
+    fb_.fillRect(145, 40, 1, 128, kHair);
+
+    const size_t sel = static_cast<size_t>(selected_);
+    const std::string name =
+        truncateName(catalog_.satellites[sel].name(), 20);
+    drawMText(m_label_, 150, 54, name.c_str(), kWhite);
+
+    if (!has_pass_[sel]) {
+        drawMText(m_label_, 150, 80, "NO PASS IN 24H", kDimColor);
+        drawMText(m_small_, 150, 98, "PRESS S TO UPDATE TLE", kDimColor);
+        drawMText(m_small_, 150, 112, "OVER WI-FI", kDimColor);
+        return;
+    }
+
+    const sat::Pass& pass = passes_[sel];
+    const double now = static_cast<double>(std::time(nullptr));
+
+    bool have_prev = false;
+    int px = 0, py = 0;
+    for (double t = pass.aos; t <= pass.los; t += 5.0) {
+        double az = 0.0, el = 0.0, range = 0.0;
+        if (!catalog_.satellites[sel].lookAngles(t, latitude_, longitude_, az,
+                                                 el, range)) {
+            have_prev = false;
+            continue;
+        }
+        if (el < 0.0) continue;
+        int x = 0, y = 0;
+        skyPointAt(az, el, rot, cx, cy, radius, x, y);
+        if (have_prev) fb_.drawLine(px, py, x, y, kAccent);
+        px = x;
+        py = y;
+        have_prev = true;
+    }
+
+    int ax = 0, ay = 0, tx = 0, ty = 0, lx = 0, ly = 0;
+    skyPointAt(pass.aos_az, 0.0, rot, cx, cy, radius, ax, ay);
+    skyPointAt(pass.tca_az, pass.max_el, rot, cx, cy, radius, tx, ty);
+    skyPointAt(pass.los_az, 0.0, rot, cx, cy, radius, lx, ly);
+    fb_.fillRect(ax - 1, ay - 1, 3, 3, kAccent);
+    fb_.fillRect(lx - 1, ly - 1, 3, 3, kAccent);
+    fb_.drawPixel(tx, ty - 2, kValueColor);
+    fb_.drawPixel(tx - 1, ty - 1, kValueColor);
+    fb_.drawPixel(tx + 1, ty - 1, kValueColor);
+    fb_.drawPixel(tx - 2, ty, kValueColor);
+    fb_.drawPixel(tx, ty, kValueColor);
+    fb_.drawPixel(tx + 2, ty, kValueColor);
+    fb_.drawPixel(tx - 1, ty + 1, kValueColor);
+    fb_.drawPixel(tx + 1, ty + 1, kValueColor);
+    fb_.drawPixel(tx, ty + 2, kValueColor);
+
+    auto row = [&](int baseline, const char* label, const char* value,
+                   uint16_t color) {
+        drawMText(m_small_, 150, baseline, label, kDimColor);
+        drawMRight(m_value_, 310, baseline, value, color);
+    };
+
+    char line[40];
+    char t1[8], t2[8], t3[8];
+    formatClock(pass.aos, t1, sizeof(t1));
+    formatClock(pass.tca, t2, sizeof(t2));
+    formatClock(pass.los, t3, sizeof(t3));
+
+    std::snprintf(line, sizeof(line), "%s %s", t1, compass(pass.aos_az));
+    row(73, "AOS", line, kTextColor);
+    std::snprintf(line, sizeof(line), "%s  EL %.0f", t2, pass.max_el);
+    row(85, "MAX", line, kValueColor);
+    std::snprintf(line, sizeof(line), "%s %s", t3, compass(pass.los_az));
+    row(97, "LOS", line, kTextColor);
+    const int dur_min =
+        static_cast<int>(std::lround((pass.los - pass.aos) / 60.0));
+    std::snprintf(line, sizeof(line), "%dm  %s", dur_min,
+                  sunlit_[sel] ? "VIS" : "DARK");
+    row(109, "DUR", line, sunlit_[sel] ? kTextColor : kDimColor);
+
+    if (now >= pass.aos && now <= pass.los) {
+        double az = 0.0, el = 0.0, range = 0.0;
+        if (catalog_.satellites[sel].lookAngles(now, latitude_, longitude_, az,
+                                                el, range)) {
+            int x = 0, y = 0;
+            skyPointAt(az, el, rot, cx, cy, radius, x, y);
+            fb_.fillRect(x - 2, y - 2, 5, 5, kGreen);
+            fb_.fillRect(x - 1, y - 1, 3, 3, kHeader);
+            std::snprintf(line, sizeof(line), "%.0f / %.0f", az, el);
+            row(123, "AZ/EL", line, kGreen);
+            std::snprintf(line, sizeof(line), "%.0f km", range);
+            row(135, "RNG", line, kTextColor);
+        }
+    } else if (now > pass.los) {
+        row(123, "AOS IN", "PASS OVER", kDimColor);
+    } else {
+        char in[16];
+        formatIn(pass.aos - now, in, sizeof(in));
+        row(123, "AOS IN", in, kValueColor);
+    }
+
+    const int bar_x = 150;
+    const int bar_w = 160;
+    const int bar_y = 145;
+    fb_.fillRect(bar_x, bar_y, bar_w, 4, kHair);
+    const double span = std::max(1.0, pass.los - pass.aos);
+    const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
+    const int done = static_cast<int>(bar_w * elapsed / span);
+    fb_.fillRect(bar_x, bar_y, std::max(0, std::min(bar_w, done)), 4,
+                 kAccent);
+    const int peak = static_cast<int>(bar_w * (pass.tca - pass.aos) / span);
+    fb_.fillRect(bar_x + std::max(0, std::min(bar_w - 1, peak)), bar_y - 1,
+                 1, 6, kValueColor);
+    const int now_x = bar_x + std::max(0, std::min(bar_w - 1, done));
+    fb_.fillRect(now_x, bar_y - 2, 1, 8, kWhite);
+    drawMText(m_small_, bar_x, 159, "AOS", kDimColor);
+    drawMRight(m_small_, bar_x + bar_w, 159, "LOS", kDimColor);
+}
+
+void SatPage::renderModernLrptSpectrum() {
+    const int top = 74;
+    const int spec_h = 30;
+    const int wf_top = top + spec_h;
+    const int wf_h = 24;
+    fb_.fillRect(0, top, 320, spec_h + wf_h, kPanelColor);
+    fb_.drawRect(0, top, 320, spec_h + wf_h, kHair);
+    fb_.fillRect(0, wf_top, 320, 1, kHair);
+    drawMText(m_small_, 4, top + 10, "-144k", kDimColor);
+    drawMRight(m_small_, 316, top + 10, "+144k", kDimColor);
+
+    for (int i = 1; i <= 3; ++i) {
+        const int gy = top + i * spec_h / 4;
+        for (int x = 0; x < 320; x += 4) {
+            fb_.fillRect(x, gy, 2, 1, kHair);
+        }
+    }
+
+    if (fft_magnitude_.size() < 16) {
+        const char* msg = "NO IQ SPECTRUM";
+        drawMText(m_small_, 160 - mWidth(m_small_, msg) / 2,
+                  top + spec_h / 2 + 3, msg, kDimColor);
+        return;
+    }
+
+    const int bins = static_cast<int>(fft_magnitude_.size());
+    float low = fft_magnitude_[0];
+    float high = fft_magnitude_[0];
+    for (int i = 1; i < bins; ++i) {
+        low = std::min(low, fft_magnitude_[i]);
+        high = std::max(high, fft_magnitude_[i]);
+    }
+    spec_floor_ = 0.90f * spec_floor_ + 0.10f * low;
+    spec_ceiling_ = 0.90f * spec_ceiling_ + 0.10f * high;
+    const float range = std::max(1.0f, spec_ceiling_ - spec_floor_);
+
+    float row[320];
+    for (int x = 0; x < 320; ++x) {
+        const int first = x * bins / 320;
+        const int last = std::max(first + 1, (x + 1) * bins / 320);
+        float peak = fft_magnitude_[std::min(first, bins - 1)];
+        for (int i = first; i < std::min(last, bins); ++i) {
+            peak = std::max(peak, fft_magnitude_[i]);
+        }
+        row[x] = peak;
+    }
+    float smoothed[320];
+    for (int x = 0; x < 320; ++x) {
+        const float l = row[x > 0 ? x - 1 : 0];
+        const float r = row[x + 1 < 320 ? x + 1 : 319];
+        smoothed[x] = (l + 2.0f * row[x] + r) * 0.25f;
+    }
+    int prev_x = 0;
+    int prev_y = top + spec_h - 1;
+    for (int x = 0; x < 320; ++x) {
+        float t = (smoothed[x] - spec_floor_) / range;
+        t = std::max(0.0f, std::min(1.0f, t));
+        const int y = top + spec_h - 1 -
+                      static_cast<int>(t * (spec_h - 3));
+        if (x > 0) fb_.drawLine(prev_x, prev_y, x, y, kAccent);
+        prev_x = x;
+        prev_y = y;
+    }
+
+    for (int y = top + 1; y < top + spec_h; y += 3) {
+        fb_.drawPixel(160, y, kValueColor);
+    }
+
+    if (lrpt_wf_.size() == static_cast<size_t>(320 * wf_h)) {
+        for (int y = 0; y < wf_h; ++y) {
+            for (int x = 0; x < 320; ++x) {
+                fb_.drawPixel(x, wf_top + y, lrpt_wf_[y * 320 + x]);
+            }
+        }
+    }
+}
+
+void SatPage::renderModernTrack() {
+    if (catalog_.satellites.empty() || selected_ < 0 ||
+        selected_ >= static_cast<int>(catalog_.satellites.size())) {
+        drawModernHeader("SATELLITE TRACK", "TRACK", "---", "", kDimColor,
+                         kDimColor);
+        drawModernFooter("T STOP  D MODE  P DOPPLER  H HELP", nullptr,
+                         kDimColor, kDimColor);
+        return;
+    }
+
+    const size_t sel = static_cast<size_t>(selected_);
+    const std::string age = tleAge();
+    char overline[64];
+    std::snprintf(overline, sizeof(overline), "SATELLITE TRACK  %s",
+                  age.c_str());
+    char right_bottom[32];
+    std::snprintf(right_bottom, sizeof(right_bottom), "%s",
+                  doppler_ ? "DOPPLER ON" : "DOPPLER OFF");
+    drawModernHeader(overline, "TRACK", demodName(), right_bottom,
+                     kValueColor, doppler_ ? kAccentDim : kDimColor);
+
+    const std::string name =
+        truncateName(catalog_.satellites[sel].name(), 26);
+    drawMText(m_label_, 12, 46, name.c_str(), kWhite);
+
+    char freq[24];
+    std::string edit_text;
+    const char* shown = "---";
+    if (freq_editing_) {
+        edit_text = freq_input_;
+        edit_text += "_";
+        shown = edit_text.c_str();
+    } else {
+        const uint32_t hz = applied_hz_ > 0 ? applied_hz_ : nominal_hz_;
+        if (hz > 0) {
+            formatMhz(hz, freq, sizeof(freq));
+            shown = freq;
+        }
+    }
+    const int big_baseline = lrpt_mode_ ? 70 : 78;
+    drawMText(m_big_, 12, big_baseline, shown, kValueColor);
+    const int big_w = mWidth(m_big_, shown);
+    drawMText(m_value_, 12 + big_w + 5, big_baseline, "MHz", kDimColor);
+
+    char line[80];
+    char timing[24] = "";
+    if (has_pass_[sel]) {
+        const sat::Pass& pass = passes_[sel];
+        const double now = static_cast<double>(std::time(nullptr));
+        char in[16];
+        if (now < pass.aos) {
+            formatIn(pass.aos - now, in, sizeof(in));
+            std::snprintf(timing, sizeof(timing), "AOS IN %s", in);
+        } else if (now <= pass.los) {
+            formatIn(pass.los - now, in, sizeof(in));
+            std::snprintf(timing, sizeof(timing), "LOS IN %s", in);
+        } else {
+            std::snprintf(timing, sizeof(timing), "PASS OVER");
+        }
+    }
+
+    if (lrpt_mode_ && !freq_editing_ && track_error_.empty()) {
+        renderModernLrptSpectrum();
+        std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
+                      last_az_, last_el_, range_km_);
+        drawMText(m_value_, 12, 139, line, kTextColor);
+        char tag[24];
+        if (lrpt_waiting_) {
+            std::snprintf(tag, sizeof(tag), "PREVIEW");
+        } else {
+            std::snprintf(tag, sizeof(tag), "REC %.1f MB",
+                          lrpt_bytes_.load() / (1024.0 * 1024.0));
+        }
+        drawMRight(m_value_, 310, 139, tag,
+                   lrpt_waiting_ ? kValueColor : kDimColor);
+
+        drawMText(m_small_, 12, 148, "LVL", kDimColor);
+        const int bar_x = 38;
+        const int bar_w = 228;
+        fb_.fillRect(bar_x, 143, bar_w, 5, kHair);
+        const int lvl = level_db_.load();
+        if (lvl > -900) {
+            const int db = std::max(-60, std::min(0, lvl / 10));
+            const int fill = (db + 60) * bar_w / 60;
+            const uint16_t color = db > -12 ? kGreen
+                                   : (db > -30 ? kValueColor : kDimColor);
+            fb_.fillRect(bar_x, 143, fill, 5, color);
+            if (level_peak_db_ > -900) {
+                const int peak = std::max(-60, std::min(0, level_peak_db_ / 10));
+                fb_.fillRect(bar_x + (peak + 60) * bar_w / 60, 141, 1, 9,
+                             kWhite);
+            }
+            std::snprintf(line, sizeof(line), "%d dB", db);
+            drawMRight(m_small_, 310, 148, line, kDimColor);
+        } else {
+            drawMRight(m_small_, 310, 148, "--", kDimColor);
+        }
+
+        const double now_d = static_cast<double>(std::time(nullptr));
+        const bool status_active =
+            !lrpt_status_.empty() && now_d < lrpt_status_until_;
+        char footer[80];
+        uint16_t footer_color = kDimColor;
+        if (lrpt_waiting_) {
+            std::snprintf(footer, sizeof(footer), "PREVIEW   T / ESC cancel");
+            footer_color = kAccent;
+        } else if (status_active) {
+            std::snprintf(footer, sizeof(footer), "%s",
+                          truncateName(lrpt_status_, 42).c_str());
+            footer_color = kAccent;
+        } else {
+            std::snprintf(footer, sizeof(footer),
+                          "T STOP  L IMAGE  U DISCARD  H HELP");
+        }
+        drawModernFooter(footer, timing, footer_color, kAccentDim);
+        return;
+    }
+
+    if (freq_editing_) {
+        if (nominal_hz_ > 0) {
+            formatMhz(nominal_hz_, freq, sizeof(freq));
+            std::snprintf(line, sizeof(line), "DL %s", freq);
+        } else {
+            std::snprintf(line, sizeof(line), "DL ---");
+        }
+        drawMText(m_small_, 12, 92, line, kDimColor);
+    } else if (nominal_hz_ > 0) {
+        formatMhz(nominal_hz_, freq, sizeof(freq));
+        const long offset = static_cast<long>(
+            applied_hz_ > 0 ? applied_hz_ : nominal_hz_) -
+            static_cast<long>(nominal_hz_);
+        std::snprintf(line, sizeof(line), "DL %s  DOP %+ld Hz", freq,
+                      offset);
+        drawMText(m_small_, 12, 92, line, kDimColor);
+    } else {
+        drawMText(m_small_, 12, 92, "DL ---", kDimColor);
+    }
+
+    const bool has_error = !track_error_.empty() && !freq_editing_;
+    if (has_error) {
+        const std::string err = truncateName(track_error_, 48);
+        drawMText(m_value_, 12, 105, err.c_str(), kRed);
+    } else if (!freq_editing_) {
+        std::snprintf(line, sizeof(line), "AZ %.0f  EL %.0f  RNG %.0f km",
+                      last_az_, last_el_, range_km_);
+        drawMText(m_value_, 12, 105, line,
+                  above_horizon_ ? kTextColor : kDimColor);
+        std::snprintf(line, sizeof(line), "RR %+.2f km/s", range_rate_);
+        drawMRight(m_small_, 310, 105, line, kDimColor);
+    }
+
+    if (!lrpt_mode_) {
+        if (gain_tenths_ % 10) {
+            std::snprintf(line, sizeof(line), "%s %s G%d.%d V%d%%%s%s",
+                          demodName(), agc_ ? "AGC" : "MAN", gain_tenths_ / 10,
+                          gain_tenths_ % 10,
+                          static_cast<int>(volume_ * 100.0f),
+                          audio_muted_.load() ? " MUTE" : "",
+                          audio_ok_ ? "" : " NOAUD");
+        } else {
+            std::snprintf(line, sizeof(line), "%s %s G%d V%d%%%s%s",
+                          demodName(), agc_ ? "AGC" : "MAN", gain_tenths_ / 10,
+                          static_cast<int>(volume_ * 100.0f),
+                          audio_muted_.load() ? " MUTE" : "",
+                          audio_ok_ ? "" : " NOAUD");
+        }
+        drawMText(m_small_, 12, 117, line, kDimColor);
+        if (!has_error) {
+            drawMRight(m_small_, 310, 117,
+                       above_horizon_ ? "ABOVE HORIZON" : "BELOW HORIZON",
+                       above_horizon_ ? kAccentDim : kDimColor);
+        }
+    }
+
+    drawMText(m_small_, 12, 128, "LVL", kDimColor);
+    const int bar_x = 38;
+    const int bar_w = 228;
+    fb_.fillRect(bar_x, 123, bar_w, 5, kHair);
+    const int lvl = level_db_.load();
+    if (lvl > -900 && !has_error) {
+        const int db = std::max(-60, std::min(0, lvl / 10));
+        const int fill = (db + 60) * bar_w / 60;
+        const uint16_t color = db > -12 ? kGreen
+                               : (db > -30 ? kValueColor : kDimColor);
+        fb_.fillRect(bar_x, 123, fill, 5, color);
+        if (level_peak_db_ > -900) {
+            const int peak = std::max(-60, std::min(0, level_peak_db_ / 10));
+            fb_.fillRect(bar_x + (peak + 60) * bar_w / 60, 121, 1, 9,
+                         kWhite);
+        }
+        std::snprintf(line, sizeof(line), "%d dB", db);
+        drawMRight(m_small_, 310, 128, line, kDimColor);
+    } else {
+        drawMRight(m_small_, 310, 128, "--", kDimColor);
+    }
+
+    if (has_pass_[sel] && !freq_editing_) {
+        const sat::Pass& pass = passes_[sel];
+        const double now = static_cast<double>(std::time(nullptr));
+        const double span = std::max(1.0, pass.los - pass.aos);
+        const double elapsed = std::max(0.0, std::min(span, now - pass.aos));
+        const int tl_x = 12;
+        const int tl_w = 296;
+        const int tl_y = 136;
+        fb_.fillRect(tl_x, tl_y, tl_w, 3, kHair);
+        const int done = static_cast<int>(tl_w * elapsed / span);
+        fb_.fillRect(tl_x, tl_y, std::max(0, std::min(tl_w, done)), 3,
+                     kAccent);
+        const int peak =
+            static_cast<int>(tl_w * (pass.tca - pass.aos) / span);
+        fb_.fillRect(tl_x + std::max(0, std::min(tl_w - 1, peak)),
+                     tl_y - 1, 1, 5, kValueColor);
+        const int now_x = tl_x + std::max(0, std::min(tl_w - 1, done));
+        fb_.fillRect(now_x, tl_y - 2, 1, 7, kWhite);
+        drawMText(m_small_, tl_x, 148, "AOS", kDimColor);
+        drawMRight(m_small_, tl_x + tl_w, 148, "LOS", kDimColor);
+    }
+
+    char footer[80];
+    uint16_t footer_color = kDimColor;
+    if (freq_editing_) {
+        std::snprintf(footer, sizeof(footer),
+                      "TYPE MHz   ENTER set   ESC cancel");
+        footer_color = kAccent;
+    } else if (has_error) {
+        std::snprintf(footer, sizeof(footer),
+                      "T RETRY   ENTER BACK   H HELP");
+    } else {
+        std::snprintf(footer, sizeof(footer),
+                      "T STOP  D MODE  P DOPPLER  H HELP");
+    }
+    drawModernFooter(footer, timing, footer_color,
+                     timing[0] ? kAccentDim : kDimColor);
+}
+
 void SatPage::render() {
+    if (!ui::retro()) {
+        renderModern();
+        fb_.update();
+        return;
+    }
     const int w = fb_.getWidth();
     fb_.clear(COLOR_BG_DARK);
 
@@ -1468,7 +2403,7 @@ void SatPage::updateLrptWaterfall() {
         int idx = x * bins / 320;
         idx = std::max(0, std::min(bins - 1, idx));
         const float t = (fft_magnitude_[idx] - wf_floor_) / range;
-        lrpt_wf_[x] = heatColor(t);
+        lrpt_wf_[x] = ui::retro() ? heatColor(t) : modernHeatColor(t);
     }
 }
 

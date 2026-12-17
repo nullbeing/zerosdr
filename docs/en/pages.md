@@ -602,8 +602,14 @@ Notes:
 `~/.cache/zerosdr/tle/amateur.txt` and refreshes it once a day. Every satellite
 is propagated with the built-in near-Earth SGP4 (Vallado), and the list shows
 the next pass within 24 hours, soonest first: time to AOS (`now` while the
-pass is in progress), peak elevation and the AOS compass point. A `*` marks passes that are sunlit at the peak, i.e.
-visible against a dark sky.
+pass is in progress), peak elevation and the AOS compass point. A small amber
+dot (`*` in RETRO) marks passes that are sunlit at the peak, i.e. visible
+against a dark sky.
+
+In MODERN the SAT page uses the same graphite panel and IBM Plex Mono as
+Settings and ADSB: cyan selection bar, amber values, a slim scroll position
+and a header with the satellite count and TLE age. RETRO keeps the paper list
+and the older radar-style sky and track views.
 
 | Key | Action |
 |-----|--------|
@@ -617,15 +623,15 @@ visible against a dark sky.
 | `ESC` | Sky / track: back to the list; from the list: page menu |
 | `Tab` | Page menu |
 
-The sky view uses the same scope style as the ADSB radar (it follows
-`radar.theme`): the horizon is the solid rim, the dashed rings are 30° and 60°
-elevation, ticks run around the rim and the N/E/S/W labels ride on the compass
-rose. The cyan line is the pass track, the cyan squares are AOS and LOS, the
-yellow diamond is the peak and the green square is where the satellite is
-right now. The right column lists AOS / MAX / LOS in UTC, the pass duration
-and whether the peak is in sunlight, counts down to AOS and draws the
-AOS→LOS timeline with the peak marked. During a pass it adds live azimuth,
-elevation and range.
+In MODERN the sky view is drawn on the graphite panel with cyan elevation
+rings, a cyan pass track, cyan AOS/LOS squares, an amber diamond at the peak
+and a green square for the current satellite position. RETRO keeps the ADSB
+radar scope style (following `radar.theme`). The horizon is the solid rim, the
+dashed rings are 30° and 60° elevation, ticks run around the rim and the
+N/E/S/W labels ride on the compass rose. The right column lists AOS / MAX /
+LOS in UTC, the pass duration and whether the peak is in sunlight, counts
+down to AOS and draws the AOS→LOS timeline with the peak marked. During a
+pass it adds live azimuth, elevation and range.
 
 The scope is heading-up by default, using the same BMI270 + BMM150 compass as
 the ADSB radar (the heading is shared, not read twice). The top-right of the
@@ -679,9 +685,8 @@ config file, and choosing a table entry also stores it.
 - Stopping, leaving the page or pressing `ESC` releases the dongle; the SDR
   page re-opens and retunes it when you go back.
 - `Fn`+`P` screenshots, `Tab` opens the page menu as everywhere else.
-- The big receive frequency is drawn in JetBrains Mono when
-  `fonts-jetbrains-mono` is installed (the package recommends it); without it
-  the page falls back to DejaVu Sans Mono.
+- The big receive frequency is drawn in IBM Plex Mono, matching the rest of
+  the SAT page; the old JetBrains Mono fallback is no longer used here.
 - `LVL` is the IQ RMS in dBFS with a white peak marker, so noise sits around
   -35 dB and a signal stands out; hardware AGC compresses it, so use `G` for a
   meaningful manual-gain reading.
@@ -761,14 +766,16 @@ the page list; RETRO uses the amber paper sheet. Everything is stored in
   `ui.theme`). Retro draws the text pages as dark ink on paper: amber for
   Scanner and ACARS, green for the APRS list/console, cyan for the AIS
   list/console, amber for the ADSB list, cool grey for the SAT list, amber for Settings too (with a reverse-video title bar in IBM Plex Mono).
+  The MODERN SAT page also uses the graphite panel and IBM Plex Mono.
   The MODERN Settings page also uses IBM Plex Mono, on graphite with amber
   values and cyan selection.
   Retro also uses IBM Plex Mono for the lists and the big readouts and
   B612 Mono (the Airbus cockpit face) for ACARS and the ADSB status bar,
   falling back to the bitmap fonts when the packages are missing.
-  Instrument pages (SDR, Spectrum,
-  ADSB radar/PFD, AIS plot/dossier, SAT sky/track and image views) keep their
-  phosphor look in both themes. Spectrum, RFI and FAX follow the theme: RETRO
+  Instrument pages (SDR,
+  ADSB radar/PFD, AIS plot/dossier) keep their phosphor look in both themes;
+  RETRO also keeps the old radar-style SAT sky/track and image views. Spectrum,
+  RFI and FAX follow the theme: RETRO
   draws them on the amber sheet with ink traces, thermal waterfalls and
   reverse-video status bars. The FAX page follows the switch: RETRO
   gives it amber paper with a thermal-grey waterfall and a paper/ink duotone
