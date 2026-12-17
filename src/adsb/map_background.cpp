@@ -719,6 +719,74 @@ bool MapBackground::buildJob(const Job& job, Image& out) {
     return true;
 }
 
+namespace {
+
+// Anti-aliased top-down airliner silhouette for the map centre marker.
+// Coverage is 0..255, nose up; the icon is 19x19 pixels.
+constexpr int kPlaneIconSize = 19;
+const unsigned char kPlaneIconMask[kPlaneIconSize][kPlaneIconSize] = {
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,4,191,4,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,56,255,56,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,96,255,96,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,128,255,128,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,147,255,143,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,159,255,159,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,159,255,159,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,8,187,255,187,8,0,0,0,0,0,0,0},
+    {0,0,0,0,0,4,100,231,255,255,255,231,100,4,0,0,0,0,0},
+    {0,0,0,0,80,219,255,255,255,255,255,255,255,219,80,0,0,0,0},
+    {0,0,64,199,255,255,255,255,255,255,255,255,255,255,255,199,64,0,0},
+    {0,131,255,243,195,139,84,32,159,255,159,32,84,139,195,243,255,131,0},
+    {0,48,48,4,0,0,0,0,159,255,159,0,0,0,0,4,48,48,0},
+    {0,0,0,0,0,0,0,0,147,255,147,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,48,167,251,255,251,167,48,0,0,0,0,0,0},
+    {0,0,0,0,0,40,199,167,171,255,171,167,199,40,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,8,175,8,0,0,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+};
+
+void drawMapPlaneIcon(Framebuffer& fb, int cx, int cy) {
+    const int ox = cx - kPlaneIconSize / 2;
+    const int oy = cy - kPlaneIconSize / 2;
+    constexpr uint16_t kHalo = 0x0862;  // deep navy, keeps white readable
+
+    // Soft one-pixel halo around the silhouette.
+    for (int j = -1; j <= kPlaneIconSize; ++j) {
+        for (int i = -1; i <= kPlaneIconSize; ++i) {
+            int cover = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int ii = i + dx;
+                    const int jj = j + dy;
+                    if (ii >= 0 && ii < kPlaneIconSize && jj >= 0 &&
+                        jj < kPlaneIconSize) {
+                        cover = std::max(
+                            cover,
+                            static_cast<int>(kPlaneIconMask[jj][ii]));
+                    }
+                }
+            }
+            if (cover > 0) {
+                fb.blendPixel(ox + i, oy + j, kHalo,
+                              (cover / 255.0f) * 0.82f);
+            }
+        }
+    }
+
+    for (int j = 0; j < kPlaneIconSize; ++j) {
+        for (int i = 0; i < kPlaneIconSize; ++i) {
+            const int cover = kPlaneIconMask[j][i];
+            if (cover > 0) {
+                fb.blendPixel(ox + i, oy + j, 0xFFFF,
+                              cover / 255.0f);
+            }
+        }
+    }
+}
+
+}  // namespace
+
 void MapBackground::drawRectLight(Framebuffer& fb, int x, int y, int w,
                                   int h, float max_range_km) const {
     if (w <= 0 || h <= 0 || max_range_km <= 0.0f) return;
@@ -768,8 +836,7 @@ void MapBackground::drawRectLight(Framebuffer& fb, int x, int y, int w,
         }
     }
 
-    fb.fillRect(cx - 3, cy, 7, 1, 0xFFFF);
-    fb.fillRect(cx, cy - 3, 1, 7, 0xFFFF);
+    drawMapPlaneIcon(fb, cx, cy);
 }
 
 void MapBackground::draw(Framebuffer& fb, int cx, int cy, int radius,

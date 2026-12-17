@@ -254,6 +254,8 @@ the message text, like a web page: `UP`/`DN` scrolls the whole document and a
 thin scrollbar on the right shows the position. The map keeps its normal tile
 colours (no line-art filtering) and is drawn over the paper background; the
 first view downloads the patch and shows `MAP LOADING...` until it arrives.
+A small top-down aircraft silhouette with a dark halo marks the reported
+position at the centre of the map.
 It is requested at zoom 13 and drawn 1:1, about 5.8 x 1.8 km around the
 position, so street names and roads are readable on the 320 px panel.
 
