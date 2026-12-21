@@ -30,17 +30,12 @@
  *
  */
 
-#include <cmath>
 #include <cstddef>
-#if (defined(__ARM_NEON) && defined(__aarch64__))
-#  include <arm_neon.h>
-#endif
 #include "ofdm-processor.h"
 #include "various/profiling.h"
 #include <iostream>
 //
 #define SEARCH_RANGE        (2 * 36)
-#define CORRELATION_LENGTH  24
 
 /**
   * \brief OFDMProcessor
@@ -74,6 +69,7 @@ OFDMProcessor::OFDMProcessor(
     T_F(params.T_F),
     phaseRef(params, rro.fftPlacementMethod),
     ofdmDecoder(params, ri, fic, msc),
+    coarseEstimator(params),
     fft_handler(params.T_u),
     fft_buffer(fft_handler.getVector())
 {
@@ -92,14 +88,7 @@ OFDMProcessor::OFDMProcessor(
      * the decoded symbols
      */
 
-    //  and for the correlation
-    refArg.resize(CORRELATION_LENGTH);
-    for (int i = 0; i < CORRELATION_LENGTH; i ++)  {
-        refArg[i] = arg(phaseRef[(T_u + i) % T_u] *
-                conj(phaseRef[(T_u + i + 1) % T_u]));
-    }
-
-    correlationVector.resize(SEARCH_RANGE + CORRELATION_LENGTH);
+    ofdmDecoder.setDemodulationMethod(rro.demodulationMethod);
 }
 
 OFDMProcessor::~OFDMProcessor()
@@ -124,8 +113,8 @@ void OFDMProcessor::restart()
     fineCorrector      = 0;
     syncBufferIndex    = 0;
     sLevel             = 0;
-    oscRe              = 1.0f;
-    oscIm              = 0.0f;
+    shifter.reset();
+    scanSamples        = 0;
     input.restart();
     running            = true;
     threadHandle       = std::thread(&OFDMProcessor::run, this);
@@ -141,72 +130,6 @@ class NotRunningAnymore { };
  * we therefore distinguish between getting a single sample
  * and getting a vector full of samples
  */
-
-void OFDMProcessor::setShift(int32_t phase)
-{
-    if (phase == stepPhase)
-        return;
-    const double angle = -2.0 * M_PI * phase / INPUT_RATE;
-    stepRe = static_cast<float>(cos(angle));
-    stepIm = static_cast<float>(sin(angle));
-    stepPhase = phase;
-}
-
-//  Multiply count interleaved I/Q floats by the running phasor, advancing it
-//  by one step per sample, then pull its magnitude back to 1.
-void OFDMProcessor::rotate(float *iq, int32_t count)
-{
-    //  (re, im) is the phasor applied to the previous sample.
-    float re = oscRe, im = oscIm;
-    const float sr = stepRe, si = stepIm;
-    int32_t i = 0;
-#if (defined(__ARM_NEON) && defined(__aarch64__))
-    if (count >= 4) {
-        //  The one-sample recurrence is a serial dependency chain, which
-        //  leaves an in-order core mostly idle. Run four phasors in parallel
-        //  (samples n+1 .. n+4 ahead of the last one) and advance them by
-        //  step^4 per group of four samples.
-        float lr[4], li[4];
-        float pr = re, pi = im;
-        for (int k = 0; k < 4; k ++) {
-            const float nr = pr * sr - pi * si;
-            pi = pr * si + pi * sr;
-            pr = nr;
-            lr[k] = pr;
-            li[k] = pi;
-        }
-        const float s2r = sr * sr - si * si, s2i = 2.0f * sr * si;
-        const float32x4_t s4r = vdupq_n_f32(s2r * s2r - s2i * s2i);
-        const float32x4_t s4i = vdupq_n_f32(2.0f * s2r * s2i);
-        float32x4_t vr = vld1q_f32(lr), vi = vld1q_f32(li);
-        for (; i + 4 <= count; i += 4) {
-            const float32x4x2_t x = vld2q_f32(iq + 2 * i);
-            float32x4x2_t y;
-            y.val[0] = vmlsq_f32(vmulq_f32(x.val[0], vr), x.val[1], vi);
-            y.val[1] = vmlaq_f32(vmulq_f32(x.val[0], vi), x.val[1], vr);
-            vst2q_f32(iq + 2 * i, y);
-            const float32x4_t nr = vmlsq_f32(vmulq_f32(vr, s4r), vi, s4i);
-            vi = vmlaq_f32(vmulq_f32(vr, s4i), vi, s4r);
-            vr = nr;
-        }
-        //  Lane 0 now holds the phasor of the next sample; step back one.
-        const float a = vgetq_lane_f32(vr, 0), b = vgetq_lane_f32(vi, 0);
-        re = a * sr + b * si;
-        im = b * sr - a * si;
-    }
-#endif
-    for (; i < count; i ++) {
-        const float nr = re * sr - im * si;
-        im = re * si + im * sr;
-        re = nr;
-        const float x = iq[2 * i], y = iq[2 * i + 1];
-        iq[2 * i]     = x * re - y * im;
-        iq[2 * i + 1] = x * im + y * re;
-    }
-    const float gain = 1.5f - 0.5f * (re * re + im * im);
-    oscRe = re * gain;
-    oscIm = im * gain;
-}
 
 DSPCOMPLEX OFDMProcessor::getSample(int32_t phase)
 {
@@ -231,15 +154,15 @@ DSPCOMPLEX OFDMProcessor::getSample(int32_t phase)
     //  so here, bufferContent > 0
     input.getSamples (&temp, 1);
     bufferContent --;
+    scanSamples ++;
 
     //
     //  OK, we have a sample!!
     //  first: adjust frequency. We need Hz accuracy
-    setShift(phase);
-    rotate(reinterpret_cast<float *>(&temp), 1);
+    shifter.setShift(phase);
+    shifter.rotate(&temp, 1);
     sLevel      = 0.00001 * l1_norm(temp) + (1 - 0.00001) * sLevel;
 #define N   5
-    sampleCnt   ++;
     if (++ sampleCnt > INPUT_RATE / N) {
         radioInterface.onFrequencyCorrectorChange(
                 fineCorrector, coarseCorrector);
@@ -268,30 +191,15 @@ void OFDMProcessor::getSamples(DSPCOMPLEX *v, int16_t n, int32_t phase)
     //  so here, bufferContent >= n
     n = input.getSamples (v, n);
     bufferContent -= n;
+    scanSamples += n;
 
     //  OK, we have samples!!
     //  first: adjust frequency. We need Hz accuracy
-    setShift(phase);
-    rotate(reinterpret_cast<float *>(v), n);
-    //  sLevel is a very slow (1e-5 per sample) running average of |I|+|Q|.
-    //  Over one block of at most a few thousand samples the decay weights are
-    //  all within ~3 % of 1, so fold the block in at once; this is a plain
-    //  vectorisable sum instead of a per-sample dependent update.
-    {
-        const float *f = reinterpret_cast<const float *>(v);
-        const int32_t total = 2 * n;
-        int32_t k = 0;
-        float sum = 0.0f;
-#if (defined(__ARM_NEON) && defined(__aarch64__))
-        float32x4_t acc = vdupq_n_f32(0.0f);
-        for (; k + 4 <= total; k += 4)
-            acc = vaddq_f32(acc, vabsq_f32(vld1q_f32(f + k)));
-        sum = vaddvq_f32(acc);
-#endif
-        for (; k < total; k ++)
-            sum += std::abs(f[k]);
-        sLevel = (1.0f - 0.00001f * n) * sLevel + 0.00001f * sum;
-    }
+    shifter.setShift(phase);
+    shifter.rotate(v, n);
+    //  sLevel is a very slow (1e-5 per sample) running average of |I| + |Q|:
+    //  fold the whole block in at once, see updateSignalLevel()
+    sLevel = updateSignalLevel(sLevel, v, n);
 
     sampleCnt += n;
     if (sampleCnt > INPUT_RATE / N) {
@@ -333,10 +241,14 @@ void OFDMProcessor::run()
         }
 notSynced:
         PROFILE(NotSynced);
-        if (scanMode && ++attempts > 5) {
+        //  No signal if there is no sync after 5 frames, as long as
+        //  5 failed searches for the null symbol take. Not after a number
+        //  of attempts: after a level jump (samples of the previous channel
+        //  after a retune, a gain step) sLevel is too high and the search
+        //  for the end of the null symbol fails within a few ms.
+        if (scanMode && scanSamples > 5 * T_F) {
             radioInterface.onSignalPresence(false);
             scanMode  = false;
-            attempts  = 0;
         }
         syncBufferIndex  = 0;
         currentStrength  = 0;
@@ -429,7 +341,6 @@ SyncOnPhase:
         if (scanMode) {
             radioInterface.onSignalPresence(true);
             scanMode  = false;
-            attempts  = 0;
         }
 
         /**
@@ -450,6 +361,25 @@ SyncOnPhase:
         getSamples(&ofdmBuffer[ofdmBufferIndex],
                 T_u - ofdmBufferIndex,
                 coarseCorrector + fineCorrector);
+
+        //  As long as the FIC can't be decoded, check that this is the PRS:
+        //  the time synchronisation can also lock onto the null symbol,
+        //  whose TII carriers have the phases of the PRS. Then all symbols
+        //  are wrong, so search the null symbol again.
+        if (ficHandler.getFicDecodeRatioPercent() < 50) {
+            memcpy(fft_buffer, ofdmBuffer.data(), T_u * sizeof(DSPCOMPLEX));
+            fft_handler.do_FFT();
+            if (coarseEstimator.estimate(fft_buffer) == CoarseFrequencyEstimator::noEstimate) {
+                if (++prsMismatches >= 3) {
+                    std::clog << "ofdm-processor: " << "No PRS, searching the null symbol again" << std::endl;
+                    prsMismatches = 0;
+                    goto notSynced;
+                }
+            }
+            else {
+                prsMismatches = 0;
+            }
+        }
 
         RadioReceiverOptions rro;
         {
@@ -525,7 +455,10 @@ SyncOnPhase:
         //NewOffset:
         /// we integrate the newly found frequency error with the
         /// existing frequency error.
-        fineCorrector += 0.1 * arg(FreqCorr) / M_PI *
+        //  While the coarse corrector searches (no FIC yet), the fine
+        //  corrector follows faster, so that the FIC is decoded sooner
+        const float fineGain = coarseSyncCounter ? 0.5 : 0.1;
+        fineCorrector += fineGain * arg(FreqCorr) / M_PI *
             (params.carrierDiff / 2);
         //
         /**
@@ -599,6 +532,7 @@ void OFDMProcessor::setReceiverOptions(const RadioReceiverOptions rro)
     bool need_reset = (receiver_options.disableCoarseCorrector != rro.disableCoarseCorrector);
     receiver_options = rro;
     phaseRef.selectFFTWindowPlacement(rro.fftPlacementMethod);
+    ofdmDecoder.setDemodulationMethod(rro.demodulationMethod);
     lock.unlock();
 
     if (need_reset) {
@@ -614,7 +548,7 @@ void OFDMProcessor::set_scanMode(bool b)
 #define RANGE 36
 int16_t OFDMProcessor::processPRS(DSPCOMPLEX *v, const FreqsyncMethod& freqsyncMethod)
 {
-    int16_t i, j, index = 100;
+    int16_t i, index = 100;
 
     memcpy(fft_buffer, v, T_u * sizeof(DSPCOMPLEX));
     fft_handler.do_FFT();
@@ -623,40 +557,9 @@ int16_t OFDMProcessor::processPRS(DSPCOMPLEX *v, const FreqsyncMethod& freqsyncM
         case FreqsyncMethod::GetMiddle:
             return getMiddle(fft_buffer);
         case FreqsyncMethod::CorrelatePRS:
-        {
-            //  The "best" approach for computing the coarse frequency
-            //  offset is to look at the spectrum of symbol 0 and relate that
-            //  with the spectrum as it should be, i.e. the refTable
-            //  However, since there might be
-            //  a pretty large phase offset between the incoming data and
-            //  the reference table data, we correlate the
-            //  phase differences between the subsequent carriers rather
-            //  than the values in the segments themselves.
-            //  It seems to work pretty well
-            //
-            //  The phase differences are computed once
-            for (i = 0; i < SEARCH_RANGE + CORRELATION_LENGTH; i ++) {
-                int16_t baseIndex = T_u - SEARCH_RANGE / 2 + i;
-                correlationVector[i] =
-                    arg(fft_buffer[baseIndex % T_u] *
-                    conj(fft_buffer[(baseIndex + 1) % T_u]));
-            }
-
-            float    MMax    = 0;
-            for (i = 0; i < SEARCH_RANGE; i ++) {
-                float sum = 0;
-                for (j = 0; j < CORRELATION_LENGTH; j ++) {
-                    sum += abs(refArg [j] * correlationVector[i + j]);
-                    if (sum > MMax) {
-                        MMax = sum;
-                        index = i;
-                    }
-                }
-            }
-
-            //  Now map the index back to the right carrier
-            return T_u - SEARCH_RANGE / 2 + index - T_u;
-        }
+            //  Correlates the phase differences between neighbouring
+            //  carriers with those of the PRS, over all carriers
+            return coarseEstimator.estimate(fft_buffer);
         case FreqsyncMethod::PatternOfZeros:
         {
             //  An alternative way is to look at a special pattern consisting

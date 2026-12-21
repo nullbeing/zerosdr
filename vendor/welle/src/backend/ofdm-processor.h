@@ -39,6 +39,8 @@
 #include <mutex>
 #include <vector>
 #include "phasereference.h"
+#include "coarse-frequency.h"
+#include "frequency-shifter.h"
 #include "ofdm-decoder.h"
 #include "tii-decoder.h"
 #include "virtual_input.h"
@@ -89,16 +91,7 @@ class OFDMProcessor
         int32_t T_F;
         int32_t coarseSyncCounter = 0;
 
-        //  Frequency shifter state. The shift used to be a lookup in a
-        //  2 048 000 entry (16 MB) table, which missed the cache on nearly
-        //  every sample on small ARM cores. A running phasor needs no memory.
-        float oscRe = 1.0f;
-        float oscIm = 0.0f;
-        float stepRe = 1.0f;
-        float stepIm = 0.0f;
-        int32_t stepPhase = 0;
-        void setShift(int32_t phase);
-        void rotate(float *iq, int32_t count);
+        FrequencyShifter shifter;
 
         float sLevel = 0;
         int32_t sampleCnt = 0;
@@ -111,11 +104,12 @@ class OFDMProcessor
         uint32_t ofdmBufferIndex = 0;
         PhaseReference phaseRef;
         OfdmDecoder ofdmDecoder;
-        std::vector<float> correlationVector;
-        std::vector<float> refArg;
+        CoarseFrequencyEstimator coarseEstimator;
+        int prsMismatches = 0;
 
         bool scanMode = false;
-        int attempts = 0;
+        // Samples read since the start, for the scan decision
+        int64_t scanSamples = 0;
 
         int32_t bufferContent = 0;
 

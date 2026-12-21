@@ -35,7 +35,7 @@
 FIBProcessor::FIBProcessor(RadioControllerInterface& mr) :
     myRadioInterface(mr)
 {
-    clearEnsemble();
+    clearEnsembleLocked();
 }
 
 //  FIB's are segments of 256 bits. When here, we already
@@ -91,6 +91,7 @@ void FIBProcessor::process_FIG0 (uint8_t *d)
         case 2: FIG0Extension2 (d); break;
         case 3: FIG0Extension3 (d); break;
         case 5: FIG0Extension5 (d); break;
+        case 7: FIG0Extension7 (d); break;
         case 8: FIG0Extension8 (d); break;
         case 9: FIG0Extension9 (d); break;
         case 10: FIG0Extension10 (d); break;
@@ -108,9 +109,9 @@ void FIBProcessor::process_FIG0 (uint8_t *d)
 }
 
 
-//  FIG0/0 indicated a change in channel organization
-//  we are not equipped for that, so we just return
-//  control to the init
+//  FIG0/0 carries the CIF count and announces multiplex
+//  reconfigurations, see EN 300 401 clause 6.5. The change itself
+//  is done in processCifEnd().
 void FIBProcessor::FIG0Extension0 (uint8_t *d)
 {
     uint8_t     changeflag;
@@ -122,6 +123,12 @@ void FIBProcessor::FIG0Extension0 (uint8_t *d)
     uint16_t eId  = getBits(d, 16, 16);
 
     if (ensembleId != eId) {
+        // Samples of the previous channel are still decoded after a retune:
+        // drop what they signalled, else the SIds both ensembles carry keep
+        // the subchannels of the old one.
+        if (ensembleId != 0) {
+            clearEnsembleLocked();
+        }
         ensembleId = eId;
         myRadioInterface.onNewEnsemble(ensembleId);
     }
@@ -131,9 +138,7 @@ void FIBProcessor::FIG0Extension0 (uint8_t *d)
     highpart        = getBits_5 (d, 16 + 19) % 20;
     (void)highpart;
     lowpart         = getBits_8 (d, 16 + 24) % 250;
-    (void)lowpart;
     occurrenceChange    = getBits_8 (d, 16 + 32);
-    (void)occurrenceChange;
 
     // In transmission mode I, because four ETI frames make one transmission frame, we will
     // see lowpart == 0 only every twelve seconds, and not 6 as expected by the 250 overflow value.
@@ -141,20 +146,20 @@ void FIBProcessor::FIG0Extension0 (uint8_t *d)
         timeLastFCT0Frame = std::chrono::system_clock::now();
     }
 
-    if (changeflag == 0)
-        return;
-    else if (changeflag == 1) {
-        std::clog << "fib-processor:" << "Changes in sub channel organization" << std::endl;
-        std::clog << "fib-processor:" << "cifcount = " << highpart * 250 + lowpart << std::endl;
-        std::clog << "fib-processor:" << "Change happening in " << occurrenceChange << " CIFs" << std::endl;
-     }
-     else if (changeflag == 3) {
-        std::clog << "fib-processor:" << "Changes in subchannel and service organization" << std::endl;
-        std::clog << "fib-processor:" << "cifcount = " << highpart * 250 + lowpart << std::endl;
-        std::clog << "fib-processor:" << "Change happening in " << occurrenceChange << " CIFs" << std::endl;
-     }
+    cifCountLow = lowpart;
 
-    myRadioInterface.onRestartService();
+    if (changeflag != 0) {
+        if (changeOccurrence != occurrenceChange) {
+            std::clog << "fib-processor: " << "Reconfiguration announced at CIF count " <<
+                highpart * 250 + lowpart << ", change at " << occurrenceChange << std::endl;
+        }
+        changeOccurrence = occurrenceChange;
+    }
+    else if (changeOccurrence != -1) {
+        // The announcement ended before the change was seen, e.g. because
+        // the CIF count was unknown: change now
+        changeOccurrence = cifCountLow;
+    }
 }
 
 //  FIG0 extension 1 creates a mapping between the
@@ -165,17 +170,21 @@ void FIBProcessor::FIG0Extension1 (uint8_t *d)
     int16_t used    = 2;        // offset in bytes
     int16_t Length  = getBits_5 (d, 3);
     uint8_t PD_bit  = getBits_1 (d, 8 + 2);
-    //uint8_t   CN  = getBits_1 (d, 8 + 0);
+    uint8_t CN      = getBits_1 (d, 8 + 0);
+
+    // The next configuration (C/N = 1) is only used after the change
+    auto& subchannelTable = CN ? nextSubChannels : subChannels;
 
     while (used < Length - 1)
-        used = HandleFIG0Extension1 (d, used, PD_bit);
+        used = HandleFIG0Extension1 (d, used, PD_bit, subchannelTable);
 }
 
 //  defining the channels
 int16_t FIBProcessor::HandleFIG0Extension1(
         uint8_t *d,
         int16_t offset,
-        uint8_t pd)
+        uint8_t pd,
+        std::vector<Subchannel>& subChannels)
 {
     int16_t bitOffset = offset * 8;
     const int16_t subChId   = getBits_6 (d, bitOffset);
@@ -298,7 +307,7 @@ int16_t FIBProcessor::HandleFIG0Extension2(
                 ++it;
             }
             else if (it->second == 0) {
-                dropService(it->second);
+                dropService(it->first);
                 it = serviceRepeatCount.erase(it);
             }
             else {
@@ -376,7 +385,7 @@ void FIBProcessor::FIG0Extension3 (uint8_t *d)
 int16_t FIBProcessor::HandleFIG0Extension3(uint8_t *d, int16_t used)
 {
     int16_t SCId            = getBits (d, used * 8, 12);
-    //int16_t CAOrgflag       = getBits_1 (d, used * 8 + 15);
+    int16_t CAOrgflag       = getBits_1 (d, used * 8 + 15);
     int16_t DGflag          = getBits_1 (d, used * 8 + 16);
     int16_t DSCTy           = getBits_6 (d, used * 8 + 18);
     int16_t SubChId         = getBits_6 (d, used * 8 + 24);
@@ -385,12 +394,14 @@ int16_t FIBProcessor::HandleFIG0Extension3(uint8_t *d, int16_t used)
 
     ServiceComponent *packetComp = findPacketComponent(SCId);
 
-    used += 56 / 8;
+    // The CAOrg field is only present if the CAOrg flag is set
+    used += CAOrgflag ? 56 / 8 : 40 / 8;
     if (packetComp) {
         packetComp->subchannelId = SubChId;
         packetComp->DSCTy = DSCTy;
         packetComp->DGflag = DGflag;
         packetComp->packetAddress = packetAddress;
+        packetComp->packetInfoValid = true;
     }
     return used;
 }
@@ -403,6 +414,24 @@ void FIBProcessor::FIG0Extension5 (uint8_t *d)
     while (used < Length) {
         used = HandleFIG0Extension5 (d, used);
     }
+}
+
+//  FIG0/7 announces how many services the ensemble carries. It lets a
+//  receiver know when it has seen the whole ensemble instead of having to
+//  guess that enough time has passed. The FIG also carries a change count,
+//  which we do not use.
+void FIBProcessor::FIG0Extension7 (uint8_t *d)
+{
+    const uint8_t cn = getBits_1 (d, 8 + 0);
+    const uint8_t oe = getBits_1 (d, 8 + 1);
+
+    //  Only the current configuration of our own ensemble tells us
+    //  something about the services we can decode now.
+    if (cn or oe) {
+        return;
+    }
+
+    announcedServiceCount = getBits (d, 16, 6);
 }
 
 int16_t FIBProcessor::HandleFIG0Extension5(uint8_t* d, int16_t offset)
@@ -452,27 +481,40 @@ int16_t FIBProcessor::HandleFIG0Extension8(
     uint8_t  extensionFlag;
 
     extensionFlag   = getBits_1(d, lOffset);
-    uint16_t SCIds   = getBits_4(d, lOffset + 4);
-    lOffset += 4;
+    int16_t SCIdS   = getBits_4(d, lOffset + 4);
+    lOffset += 8;
 
+    ServiceComponent *component = nullptr;
     uint8_t lsFlag  = getBits_1(d, lOffset);
     if (lsFlag == 1) {
-        /* int16_t SCid = */ getBits(d, lOffset + 4, 12);
+        int16_t SCId = getBits(d, lOffset + 4, 12);
         lOffset += 16;
-        //           if (findPacketComponent ((SCIds << 4) | SCid) != NULL) {
-        //              std::clog << "fib-processor:" << "packet component bestaat !!\n") << std::endl;
-        //           }
+        component = findPacketComponent(SCId);
+        if (component && component->SId != SId) {
+            component = nullptr;
+        }
     }
     else {
-        /* int16_t SubChId = */ getBits_6(d, lOffset + 4);
+        uint8_t mscFicFlag = getBits_1(d, lOffset + 1);
+        int16_t SubChId = getBits_6(d, lOffset + 2);
         lOffset += 8;
+        if (mscFicFlag == 0) {
+            for (auto& sc : components) {
+                if (sc.SId == SId && sc.TMid != 3 && sc.subchannelId == SubChId) {
+                    component = &sc;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (component) {
+        component->SCIdS = SCIdS;
     }
 
     if (extensionFlag) {
         lOffset += 8;   // skip Rfa
     }
-    (void)SId;
-    (void)SCIds;
     return lOffset / 8;
 }
 
@@ -559,9 +601,16 @@ int16_t FIBProcessor::HandleFIG0Extension13(
 
 //    std::clog << "fib-processor: HandleFIG0Extension13 NoApplications " << NoApplications << " ";
 
+    std::vector<UserApplication> userApplications;
     for (i = 0; i < NoApplications; i++) {
         int16_t appType = getBits (d, lOffset, 11);
         int16_t length  = getBits_5 (d, lOffset + 11);
+        UserApplication ua;
+        ua.type = appType;
+        for (int j = 0; j < length; j++) {
+            ua.data.push_back(getBits_8(d, lOffset + 16 + 8 * j));
+        }
+        userApplications.push_back(std::move(ua));
         lOffset += (11 + 5 + 8 * length);
 //        std::clog << " ";
         switch (appType) {
@@ -603,8 +652,10 @@ int16_t FIBProcessor::HandleFIG0Extension13(
 
 //    std::clog << std::endl;
 
-    (void)SId;
-    (void)SCIds;
+    ServiceComponent *component = findComponent(SId, SCIds);
+    if (component) {
+        component->userApplications = std::move(userApplications);
+    }
     return lOffset / 8;
 }
 
@@ -1106,7 +1157,10 @@ ServiceComponent *FIBProcessor::findComponent(uint32_t serviceId, int16_t SCIdS)
 {
     auto comp = std::find_if(components.begin(), components.end(),
                 [&](const ServiceComponent& sc) {
-                    return sc.SId == serviceId && sc.componentNr == SCIdS;
+                    // Without FIG 0/8 assume that the SCIdS is the
+                    // order of the components in FIG 0/2
+                    const int16_t scids = sc.SCIdS >= 0 ? sc.SCIdS : sc.componentNr;
+                    return sc.SId == serviceId && scids == SCIdS;
                 });
 
     if (comp == components.end()) {
@@ -1261,12 +1315,91 @@ void FIBProcessor::dropService(uint32_t SId)
     std::clog << ss.str() << std::endl;
 }
 
+void FIBProcessor::processCifEnd(int16_t cifIndex)
+{
+    std::vector<Subchannel> newSubChannels;
+    ReconfigurationCallback callback;
+
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+
+        if (cifCountLow == -1) {
+            return;
+        }
+
+        if (changeOccurrence != -1 and cifCountLow == changeOccurrence) {
+            newSubChannels = applyReconfiguration();
+            callback = reconfigurationCallback;
+        }
+
+        cifCountLow = (cifCountLow + 1) % 250;
+    }
+
+    if (callback) {
+        callback(cifIndex, newSubChannels);
+    }
+}
+
+// Takes over the subchannel organisation of the next configuration.
+// Subchannels that were not signalled for the next configuration are
+// kept, the FIG 0/1 of the current configuration will update them.
+std::vector<Subchannel> FIBProcessor::applyReconfiguration()
+{
+    std::stringstream ss;
+    ss << "fib-processor: Reconfiguration at CIF count " << cifCountLow << ":";
+
+    for (const auto& next : nextSubChannels) {
+        if (not next.valid()) {
+            continue;
+        }
+
+        auto& sub = subChannels[next.subChId];
+        if (sub.startAddr != next.startAddr or sub.length != next.length) {
+            ss << " subchannel " << next.subChId << " " << sub.startAddr <<
+                "+" << sub.length << " -> " << next.startAddr << "+" << next.length << ";";
+        }
+
+        sub.subChId = next.subChId;
+        sub.startAddr = next.startAddr;
+        sub.length = next.length;
+        sub.programmeNotData = next.programmeNotData;
+        sub.protectionSettings = next.protectionSettings;
+    }
+
+    std::clog << ss.str() << std::endl;
+
+    nextSubChannels.assign(64, Subchannel());
+    changeOccurrence = -1;
+    return subChannels;
+}
+
+void FIBProcessor::setReconfigurationCallback(ReconfigurationCallback callback)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    reconfigurationCallback = callback;
+}
+
 void FIBProcessor::clearEnsemble()
 {
     std::lock_guard<std::mutex> lock(mutex);
+    clearEnsembleLocked();
+    // Consumers show the label they got from us: tell them it is gone, so a
+    // retune does not leave the previous ensemble's name on the screen.
+    myRadioInterface.onSetEnsembleLabel(ensembleLabel);
+}
+
+void FIBProcessor::clearEnsembleLocked()
+{
     components.clear();
-    subChannels.resize(64);
+    subChannels.assign(64, Subchannel());
+    nextSubChannels.assign(64, Subchannel());
+    cifCountLow = -1;
+    changeOccurrence = -1;
     services.clear();
+    announcedServiceCount = 0;
+    // after a retune the label of the previous ensemble must not be shown
+    ensembleId = 0;
+    ensembleLabel = DabLabel();
     serviceRepeatCount.clear();
     timeLastServiceDecrement = std::chrono::steady_clock::now();
     timeLastFCT0Frame = std::chrono::system_clock::now();
@@ -1308,6 +1441,28 @@ std::list<ServiceComponent> FIBProcessor::getComponents(const Service& s) const
     return c;
 }
 
+std::vector<ServiceComponent> FIBProcessor::getSpiComponents() const
+{
+    std::vector<ServiceComponent> spi;
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& sc : components) {
+        // SPI is carried by MOT (DSCTy 60) and signalled with the user
+        // application "EPG" (0x007, ETSI TS 102 371 clause 7.1.1). As long
+        // as FIG 0/13 is not received, any MOT packet component is a
+        // candidate; the SI object then tells if it really is SPI.
+        if (sc.TMid != 3 || !sc.packetInfoValid || sc.DSCTy != 60) {
+            continue;
+        }
+        if (!sc.userApplications.empty() && !sc.hasUserApplication(0x007)) {
+            continue;
+        }
+        if (subChannels.at(sc.subchannelId).valid()) {
+            spi.push_back(sc);
+        }
+    }
+    return spi;
+}
+
 Subchannel FIBProcessor::getSubchannel(const ServiceComponent& sc) const
 {
     std::lock_guard<std::mutex> lock(mutex);
@@ -1324,6 +1479,12 @@ uint8_t FIBProcessor::getEnsembleEcc() const
 {
     std::lock_guard<std::mutex> lock(mutex);
     return ensembleEcc;
+}
+
+uint8_t FIBProcessor::getAnnouncedServiceCount() const
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    return announcedServiceCount;
 }
 
 DabLabel FIBProcessor::getEnsembleLabel() const

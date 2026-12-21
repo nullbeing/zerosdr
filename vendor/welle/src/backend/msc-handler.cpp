@@ -22,10 +22,12 @@
  *    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 #include <algorithm>
+#include <iostream>
 #include "dab-constants.h"
 #include "msc-handler.h"
 #include "dab-virtual.h"
 #include "dab-audio.h"
+#include "spi-decoder.h"
 
 //  Interface program for processing the MSC.
 //  Merely a dispatcher for the selected service
@@ -34,6 +36,16 @@
 //  a service is selected or not.
 
 #define CUSize  (4 * 16)
+namespace {
+// FIG 0/1 supplies these values. Validate before constructing a decoder or
+// using them as a slice into the CIF, including during reconfiguration.
+bool fitsInCif(const Subchannel& sub)
+{
+    return sub.length > 0 && sub.length <= 864 &&
+        sub.startAddr >= 0 && sub.startAddr <= 864 - sub.length;
+}
+}
+
 //  Note CIF counts from 0 .. 3
 MscHandler::MscHandler(
         const DABParams& p,
@@ -66,6 +78,9 @@ bool MscHandler::addSubchannel(
 {
     std::lock_guard<std::mutex> lock(mutex);
 
+    if (!fitsInCif(sub))
+        return false;
+
     // check not already in list
     for (const auto& stream : streams) {
         if (stream.subCh.subChId == sub.subChId) {
@@ -73,28 +88,55 @@ bool MscHandler::addSubchannel(
         }
     }
 
-    SelectedStream s(handler, ascty, dumpFileName, sub);
+    SelectedStream s(sub, true);
 
-    s.dabHandler = std::make_shared<DabAudio>(
+    s.createHandler = [ascty, &handler, dumpFileName](const Subchannel& sub) {
+        return std::make_shared<DabAudio>(
                 ascty,
                 sub.length * CUSize,
                 sub.bitrate(),
                 sub.protectionSettings,
                 handler,
                 dumpFileName);
+    };
+    s.dabHandler = s.createHandler(sub);
 
-     /* TODO dealing with data
-      s.dabHandler = std::make_shared<DabData>(radioInterface,
-                                  new_DSCTy,
-                                  new_packetAddress,
-                                  subChannel.length * CUSize,
-                                  subChannel.bitrate(),
-                                  subChannel.shortForm,
-                                  subChannel.protLevel,
-                                  new_DGflag,
-                                  new_FEC_scheme,
-                                  show_crcErrors);
-      */
+    streams.push_back(std::move(s));
+
+    work_to_be_done = true;
+    return true;
+}
+
+bool MscHandler::addDataSubchannel(
+        DataServiceHandlerInterface& handler,
+        uint16_t packetAddress,
+        bool dataGroups,
+        const std::string& dumpFileName,
+        const Subchannel& sub)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+
+    if (!fitsInCif(sub))
+        return false;
+
+    // check not already in list
+    for (const auto& stream : streams) {
+        if (stream.subCh.subChId == sub.subChId) {
+            return true;
+        }
+    }
+
+    SelectedStream s(sub, false);
+
+    s.createHandler = [packetAddress, dataGroups, &handler, dumpFileName](const Subchannel& sub) {
+        return std::make_shared<DabAudio>(
+                sub.length * CUSize,
+                sub.bitrate(),
+                sub.protectionSettings,
+                std::make_unique<SpiDecoder>(
+                    sub.bitrate(), packetAddress, dataGroups, handler, dumpFileName));
+    };
+    s.dabHandler = s.createHandler(sub);
 
     streams.push_back(std::move(s));
 
@@ -134,6 +176,7 @@ void MscHandler::processMscBlock(const softbit_t *fbits, int16_t blkno)
         return;
 
     int16_t currentblk = (blkno - 4) % numberofblocksperCIF;
+    int16_t cifIndex = (blkno - 4) / numberofblocksperCIF;
 
     //  and the normal operation is:
     memcpy(&cifVector[currentblk * bitsperBlock], fbits, bitsperBlock * sizeof(softbit_t));
@@ -144,6 +187,10 @@ void MscHandler::processMscBlock(const softbit_t *fbits, int16_t blkno)
     //  OK, now we have a full CIF
     blkCount = 0;
     cifCount = (cifCount + 1) & 03;
+
+    if (cifIndex == reconfigurationCifIndex) {
+        applyReconfiguration();
+    }
 
     for (auto& stream : streams) {
         softbit_t *myBegin = &cifVector[stream.subCh.startAddr * CUSize];
@@ -157,10 +204,65 @@ void MscHandler::processMscBlock(const softbit_t *fbits, int16_t blkno)
     }
 }
 
+void MscHandler::reconfigure(int16_t cifIndex, const std::vector<Subchannel>& subChannels)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    if (streams.empty()) {
+        return;
+    }
+
+    // The FIC of a transmission frame is processed before its CIFs
+    reconfigurationCifIndex = cifIndex;
+    reconfigurationSubChannels = subChannels;
+}
+
+void MscHandler::applyReconfiguration()
+{
+    for (auto& stream : streams) {
+        const auto newSubCh = std::find_if(
+                reconfigurationSubChannels.begin(), reconfigurationSubChannels.end(),
+                [&](const Subchannel& sub) { return sub.subChId == stream.subCh.subChId; });
+        if (newSubCh == reconfigurationSubChannels.end() || !fitsInCif(*newSubCh)) {
+            continue;
+        }
+
+        const auto& oldPs = stream.subCh.protectionSettings;
+        const auto& newPs = newSubCh->protectionSettings;
+        const bool sameCoding = stream.subCh.length == newSubCh->length and
+            oldPs.shortForm == newPs.shortForm and
+            (oldPs.shortForm ?
+                oldPs.uepTableIndex == newPs.uepTableIndex :
+                oldPs.eepProfile == newPs.eepProfile and oldPs.eepLevel == newPs.eepLevel);
+
+        if (not sameCoding) {
+            // The time interleaving and the decoder depend on the
+            // size and protection: start a new decoder
+            std::clog << "msc-handler: subchannel " << stream.subCh.subChId <<
+                " changed from " << stream.subCh.bitrate() << " kbit/s " << stream.subCh.protection() <<
+                " to " << newSubCh->bitrate() << " kbit/s " << newSubCh->protection() << std::endl;
+            stream.dabHandler = stream.createHandler(*newSubCh);
+        }
+
+        stream.subCh = *newSubCh;
+    }
+
+    reconfigurationCifIndex = -1;
+    reconfigurationSubChannels.clear();
+}
+
 void MscHandler::stopProcessing()
 {
     std::lock_guard<std::mutex> lock(mutex);
     work_to_be_done = false;
     streams.clear();
+    reconfigurationCifIndex = -1;
+    reconfigurationSubChannels.clear();
+}
+
+void MscHandler::stopAudioProcessing()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    streams.remove_if([](const SelectedStream& stream) { return stream.isAudio; });
+    work_to_be_done = !streams.empty();
 }
 

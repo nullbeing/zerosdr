@@ -33,6 +33,7 @@
 #include <mutex>
 #include <list>
 #include <memory>
+#include <functional>
 #include <vector>
 #include <cstdio>
 #include <cstdint>
@@ -51,37 +52,49 @@ class MscHandler
         // Stop processing and remove all subchannels
         void stopProcessing(void);
 
+        // Remove all audio subchannels, data subchannels continue
+        void stopAudioProcessing(void);
+
         bool addSubchannel(
                 ProgrammeHandlerInterface& handler,
                 AudioServiceComponentType ascty,
                 const std::string& dumpFileName,
                 const Subchannel& sub);
 
+        // Add a packet mode subchannel carrying SPI
+        bool addDataSubchannel(
+                DataServiceHandlerInterface& handler,
+                uint16_t packetAddress,
+                bool dataGroups,
+                const std::string& dumpFileName,
+                const Subchannel& sub);
+
         bool removeSubchannel(const Subchannel& sub);
+
+        // Multiplex reconfiguration: from the CIF with the given index in
+        // the current transmission frame on, the subchannels are moved
+        // to their new position and size.
+        void reconfigure(int16_t cifIndex, const std::vector<Subchannel>& subChannels);
 
     private:
         friend class OfdmDecoder;
+        friend class TestDabAudioBounds;
         void processMscBlock(const softbit_t *fbits, int16_t blkno);
 
         struct SelectedStream {
-            SelectedStream(
-                ProgrammeHandlerInterface& handler,
-                AudioServiceComponentType ascty,
-                const std::string& dumpFileName,
-                const Subchannel& subCh) :
-                    handler(handler),
-                    audioType(ascty),
-                    dumpFileName(dumpFileName),
-                    subCh(subCh) {}
+            SelectedStream(const Subchannel& subCh, bool isAudio) :
+                    subCh(subCh),
+                    isAudio(isAudio) {}
 
-            ProgrammeHandlerInterface& handler;
-
-            AudioServiceComponentType audioType;
-            const std::string dumpFileName;
-            const Subchannel subCh;
+            Subchannel subCh;
+            const bool isAudio;
 
             std::shared_ptr<DabVirtual> dabHandler;
+            // Creates the dabHandler again after a reconfiguration
+            std::function<std::shared_ptr<DabVirtual>(const Subchannel&)> createHandler;
         };
+
+        void applyReconfiguration(void);
 
         std::mutex mutex;
         std::list<SelectedStream> streams;
@@ -94,6 +107,9 @@ class MscHandler
         int16_t cifCount = 0; // msc blocks in CIF
         int16_t blkCount = 0;
         bool work_to_be_done = false;
+
+        int16_t reconfigurationCifIndex = -1;
+        std::vector<Subchannel> reconfigurationSubChannels;
 };
 
 #endif
