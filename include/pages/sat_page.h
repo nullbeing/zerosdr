@@ -169,7 +169,7 @@ private:
     double last_az_ = 0.0;
     double last_el_ = 0.0;
     bool above_horizon_ = false;
-    bool audio_ok_ = true;
+    std::atomic<bool> audio_ok_{true};
     std::string track_error_;
 
     // Frequency editor

@@ -140,6 +140,7 @@ struct Receiver::Impl final : RadioControllerInterface, ProgrammeHandlerInterfac
     int gain_steps = 0;
     bool programme_started = false;
     unsigned audio_rate = 0;
+    Clock::time_point audio_wait_since{};
     std::atomic<bool> input_failed{false};
     std::atomic<bool> audio_failed{false};
     std::atomic<bool> signal_seen{false};
@@ -176,11 +177,15 @@ struct Receiver::Impl final : RadioControllerInterface, ProgrammeHandlerInterfac
         if (pcm.empty() || rate <= 0 || audio_failed) return;
         if (audio_rate != static_cast<unsigned>(rate)) {
             audio.close(false);
-            if (!audio.init("default", rate, 2, true)) {
-                audio_failed = true;
-                return;
-            }
+            audio.init("default", rate, 2, true);
             audio_rate = rate;
+            audio_wait_since = Clock::now();
+        }
+        // The codec can be busy for a few seconds after another program played a
+        // sound: keep decoding and retry before giving up.
+        if (!audio.ensureOpen()) {
+            if (Clock::now() - audio_wait_since > 9s) audio_failed = true;
+            return;
         }
         if (audio.write(pcm)) last_audio = Clock::now();
     }
