@@ -151,6 +151,8 @@ int main(int argc, char** argv) {
     const double user = sec(b.ru_utime) - sec(a.ru_utime), sys = sec(b.ru_stime) - sec(a.ru_stime);
     std::printf("playing %s: %.1fs wall, %.2fs CPU => %.1f%% of one core (user %.2f sys %.2f)\n",
                 it->name.c_str(), wall, user + sys, 100 * (user + sys) / wall, user, sys);
+    std::printf("context switches: %.0f voluntary/s, %.0f involuntary/s\n",
+                (b.ru_nvcsw - a.ru_nvcsw) / wall, (b.ru_nivcsw - a.ru_nivcsw) / wall);
     threadCpu();
     radio.stop();
     return 0;

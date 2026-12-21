@@ -6,6 +6,8 @@
 #include <atomic>
 #include <thread>
 #include <vector>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 
 class SDRController {
@@ -43,6 +45,13 @@ public:
     // Copy the most recent IQ samples without consuming them (for FFT/UI)
     bool getLatestSamplesSnapshot(std::vector<uint8_t>& samples, size_t count);
 
+    // Wake-up for consumers that would otherwise poll: the serial grows with
+    // every block the tuner delivers. waitForData() returns once it differs
+    // from `seen` (or after `timeout`, or when capture stops) and reports
+    // whether it did.
+    uint64_t dataSerial() const { return data_serial.load(std::memory_order_acquire); }
+    bool waitForData(uint64_t seen, std::chrono::milliseconds timeout);
+
     // Drop everything currently buffered (used after retuning for a sweep).
     void flushBuffer();
 
@@ -68,6 +77,8 @@ private:
     std::atomic<size_t> read_pos;   // Where we read from
     std::atomic<uint64_t> dropped_bytes{0};
     std::mutex buffer_mutex;
+    std::condition_variable data_cv;
+    std::atomic<uint64_t> data_serial{0};
 
     static void rtlsdr_callback(unsigned char* buf, uint32_t len, void* ctx);
     void captureLoop();
