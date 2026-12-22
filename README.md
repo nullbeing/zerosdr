@@ -32,6 +32,8 @@ receiver, and predicts satellite passes with a built-in SGP4.
   the APT tone, automatic row alignment and PNG capture
 - DAB / DAB+ radio: international Band III scan, saved station list and stereo
   audio
+- 2.4 GHz analyzer: up to 80 MHz live with Wi-Fi, Zigbee and BLE channel marks,
+  using an ESP32-S3 with ESP-SDR firmware as the receiver
 - Scanner: sweeps a band or your presets, lists what it hears, parks and plays
   it, with lockouts and hang time
 - Satellites: Celestrak TLEs, a 24 h pass list, a polar sky track with a

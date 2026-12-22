@@ -91,6 +91,7 @@ set(SOURCES
     src/pages/sdr_page.cpp
     src/pages/adsb_page.cpp
     src/pages/spectrum_page.cpp
+    src/pages/esp_spectrum_page.cpp
     src/pages/rfi_page.cpp
     src/pages/ais_page.cpp
     src/pages/aprs_page.cpp
@@ -112,6 +113,10 @@ set(SOURCES
 
     # Scanner
     src/scanner/scanner_dsp.cpp
+
+    # ESP32 receiver (ESP-SDR firmware)
+    src/esp/esp_sdr_protocol.cpp
+    src/esp/esp_sdr_device.cpp
 
     # AIS
     src/ais/ais_decoder.cpp
@@ -330,6 +335,18 @@ target_include_directories(scanner_dsp_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(scanner_dsp_test PRIVATE ${M_LIB})
+
+# ESP-SDR stream decoder and driver against a simulated board on a pty
+# (development helper, not installed).
+add_executable(esp_sdr_test
+    tests/esp_sdr_test.cpp
+    src/esp/esp_sdr_protocol.cpp
+    src/esp/esp_sdr_device.cpp
+)
+target_include_directories(esp_sdr_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(esp_sdr_test PRIVATE Threads::Threads util)
 
 # Viterbi NEON vs portable equivalence test (development helper).
 add_executable(viterbi_neon_test

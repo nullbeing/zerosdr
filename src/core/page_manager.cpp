@@ -777,6 +777,15 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
         }
         fb_.fillRect(x, y + 14, 18, 1, color);
         fb_.fillRect(x + 14, y + 1, 2, 2, color);
+    } else if (std::strcmp(name, "2.4 GHz") == 0) {
+        // Chip with pins, antenna on top.
+        fb_.drawRect(x + 4, y + 7, 10, 10, color);
+        for (int i = 0; i < 3; ++i) {
+            fb_.fillRect(x + 1, y + 9 + i * 3, 3, 1, color);
+            fb_.fillRect(x + 14, y + 9 + i * 3, 3, 1, color);
+        }
+        fb_.fillRect(x + 9, y + 2, 1, 5, color);
+        fb_.fillRect(x + 6, y + 2, 7, 1, color);
     } else if (std::strcmp(name, "RFI") == 0) {
         fb_.drawLine(x, y + 14, x + 17, y + 14, color);
         fb_.drawLine(x, y + 7, x + 17, y + 7, color);

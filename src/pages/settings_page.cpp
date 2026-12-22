@@ -117,6 +117,7 @@ const std::vector<std::string>& SettingsPage::menuPages() {
     static const std::vector<std::string> pages = {
         "SDR", "Spectrum", "RFI", "ADSB", "AIS",
         "APRS", "ACARS", "FAX", "Scanner", "DAB+",
+        "2.4 GHz",
     };
     return pages;
 }
