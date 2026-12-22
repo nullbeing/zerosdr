@@ -786,6 +786,14 @@ void PageManager::drawPageIcon(int page_index, int x, int y,
         }
         fb_.fillRect(x + 9, y + 2, 1, 5, color);
         fb_.fillRect(x + 6, y + 2, 7, 1, color);
+    } else if (std::strcmp(name, "Drones") == 0) {
+        // Quadcopter from above.
+        fb_.drawLine(x + 4, y + 5, x + 13, y + 14, color);
+        fb_.drawLine(x + 13, y + 5, x + 4, y + 14, color);
+        fb_.fillRect(x + 7, y + 8, 4, 4, color);
+        for (int i = 0; i < 4; ++i) {
+            fb_.drawRect(x + 1 + (i % 2) * 11, y + 2 + (i / 2) * 11, 5, 5, color);
+        }
     } else if (std::strcmp(name, "RFI") == 0) {
         fb_.drawLine(x, y + 14, x + 17, y + 14, color);
         fb_.drawLine(x, y + 7, x + 17, y + 7, color);

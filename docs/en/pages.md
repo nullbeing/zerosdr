@@ -469,6 +469,42 @@ Notes:
 - Settings are stored in the `esp32` section of the configuration. Set
   `esp32.port` to a device path if the automatic search picks the wrong board.
 
+## Drones (Remote ID, ESP32)
+
+`Tab` → **Drones**. Shows drones that broadcast
+[Open Drone ID](https://github.com/opendroneid/opendroneid-core-c) (ASTM F3411,
+EN 4709-002) over Wi-Fi or Bluetooth: ID, position, height, speed and the
+pilot's or takeoff position, if sent. It uses a classic ESP32 board such as the
+ESP32-WROOM-32D instead of the RTL-SDR.
+
+Flash the board with the firmware in
+[firmware/remote-id-receiver](../../firmware/remote-id-receiver/README.md) and
+connect it over USB. The page tries the USB serial ports until one answers and
+reconnects after an unplug. Without an RTL-SDR, press `E` in the "RTL-SDR Not
+Found" dialog.
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` | Select a drone |
+| `Enter` | Details, and back |
+| `Backspace` | Clear the list |
+| `H` | Key list |
+
+Notes:
+
+- The map is centered on the observer position of the ADSB page. Without one it
+  is centered on the selected drone's pilot. North is up and the range follows
+  the drones; the square marks the pilot.
+- `WI-FI` and `BLE` count everything the receiver hears. If they rise while the
+  list stays empty, the receiver works but no drone nearby sends Remote ID.
+- Many small and older drones do not broadcast at all. The ESP32 cannot receive
+  Bluetooth 5 long range or 5 GHz Wi-Fi.
+- The broadcasts are not checked for authenticity and can be forged.
+- Drones disappear ten minutes after their last message.
+- While searching, the page opens each USB serial port at 460800 baud. If
+  another device is disturbed by that, set `drones.port` to the receiver's
+  device path.
+
 ## HF weather fax
 
 ![Weather fax page with the panadapter and the tone meters](../../images/fax-page.png)

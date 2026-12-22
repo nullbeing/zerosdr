@@ -15,6 +15,7 @@
 #include "pages/adsb_page.h"
 #include "pages/spectrum_page.h"
 #include "pages/esp_spectrum_page.h"
+#include "pages/drones_page.h"
 #include "pages/rfi_page.h"
 #include "pages/ais_page.h"
 #include "pages/aprs_page.h"
@@ -145,7 +146,7 @@ int main(int argc, char* argv[]) {
     SDRController sdr;
     bool sdr_initialized = false;
 
-    // Without a dongle the ESP32 analyzer still works. It then becomes the
+    // Without a dongle the ESP32 pages still work. One of them then becomes the
     // start page; the RTL-SDR pages keep retrying the dongle when opened.
     bool esp_only = false;
 
@@ -209,7 +210,7 @@ int main(int argc, char* argv[]) {
                 case APPKEY_E:
                     waiting = false;
                     esp_only = true;
-                    std::cout << "Continuing with the ESP32 analyzer" << std::endl;
+                    std::cout << "Continuing with the ESP32 pages" << std::endl;
                     break;
 
                 case APPKEY_SCREENSHOT: {
@@ -281,10 +282,23 @@ int main(int argc, char* argv[]) {
     PageManager page_manager(fb, input);
     g_page_manager = &page_manager;
 
-    // The first registered page is the start page.
-    if (esp_only) {
-        page_manager.registerPage(std::make_unique<EspSpectrumPage>(fb, sdr));
-    }
+    // The first registered page is the start page. Without a dongle that is
+    // the one whose ESP32 is connected.
+    const bool start_with_drones = esp_only &&
+        espsdr::Device::findPort().empty() &&
+        !remoteid::Receiver::findPorts().empty();
+    const auto register_esp_pages = [&] {
+        auto analyzer = std::make_unique<EspSpectrumPage>(fb, sdr);
+        auto drones = std::make_unique<DronesPage>(fb, sdr);
+        if (start_with_drones) {
+            page_manager.registerPage(std::move(drones));
+            page_manager.registerPage(std::move(analyzer));
+        } else {
+            page_manager.registerPage(std::move(analyzer));
+            page_manager.registerPage(std::move(drones));
+        }
+    };
+    if (esp_only) register_esp_pages();
 
     // Create and register SDR page
     auto sdr_page = std::make_unique<SDRPage>(fb, sdr, audio_output, sdr_ui, input);
@@ -296,9 +310,7 @@ int main(int argc, char* argv[]) {
         std::make_unique<SpectrumPage>(fb, sdr, input);
     page_manager.registerPage(std::move(spectrum_page));
 
-    if (!esp_only) {
-        page_manager.registerPage(std::make_unique<EspSpectrumPage>(fb, sdr));
-    }
+    if (!esp_only) register_esp_pages();
 
     page_manager.registerPage(std::make_unique<RfiPage>(fb, sdr));
 
@@ -329,7 +341,7 @@ int main(int argc, char* argv[]) {
     page_manager.registerPage(std::make_unique<SatPage>(fb, sdr, audio_output, imu_compass));
     page_manager.registerPage(std::make_unique<SettingsPage>(fb));
 
-    std::cout << "Starting main loop with " << 13 << " pages..." << std::endl;
+    std::cout << "Starting main loop with " << 14 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

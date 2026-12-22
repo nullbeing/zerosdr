@@ -92,6 +92,7 @@ set(SOURCES
     src/pages/adsb_page.cpp
     src/pages/spectrum_page.cpp
     src/pages/esp_spectrum_page.cpp
+    src/pages/drones_page.cpp
     src/pages/rfi_page.cpp
     src/pages/ais_page.cpp
     src/pages/aprs_page.cpp
@@ -114,9 +115,11 @@ set(SOURCES
     # Scanner
     src/scanner/scanner_dsp.cpp
 
-    # ESP32 receiver (ESP-SDR firmware)
+    # ESP32 receivers (ESP-SDR and Remote ID firmware)
     src/esp/esp_sdr_protocol.cpp
     src/esp/esp_sdr_device.cpp
+    src/esp/remote_id.cpp
+    src/esp/remote_id_receiver.cpp
 
     # AIS
     src/ais/ais_decoder.cpp
@@ -347,6 +350,20 @@ target_include_directories(esp_sdr_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(esp_sdr_test PRIVATE Threads::Threads util)
+
+# Drone Remote ID: the firmware's frame parser, the decoder and the serial
+# driver on a pty (development helper, not installed).
+add_executable(remote_id_test
+    tests/remote_id_test.cpp
+    src/esp/remote_id.cpp
+    src/esp/remote_id_receiver.cpp
+    firmware/remote-id-receiver/src/rid_extract.c
+)
+target_include_directories(remote_id_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/remote-id-receiver/src
+)
+target_link_libraries(remote_id_test PRIVATE Threads::Threads util)
 
 # Viterbi NEON vs portable equivalence test (development helper).
 add_executable(viterbi_neon_test
