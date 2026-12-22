@@ -46,6 +46,27 @@ if(NOT PULSE_LIB)
     message(FATAL_ERROR "libpulse not found. Please install libpulse-dev")
 endif()
 
+# GLib's D-Bus client: talks to BlueZ for the Drones page.
+find_path(GLIB_INCLUDE_DIR gio/gio.h PATH_SUFFIXES glib-2.0)
+find_path(GLIB_CONFIG_DIR glibconfig.h
+          PATHS /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE} /usr/lib
+          PATH_SUFFIXES glib-2.0/include)
+set(GIO_LIBS "")
+foreach(lib gio-2.0 gobject-2.0 glib-2.0)
+    if(CMAKE_CROSSCOMPILING)
+        find_library(LIB_${lib} NAMES ${lib}
+                     PATHS /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}
+                     NO_DEFAULT_PATH)
+    else()
+        find_library(LIB_${lib} NAMES ${lib}
+                     PATHS /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE})
+    endif()
+    list(APPEND GIO_LIBS ${LIB_${lib}})
+endforeach()
+if(NOT GLIB_INCLUDE_DIR OR NOT GLIB_CONFIG_DIR OR GIO_LIBS MATCHES "NOTFOUND")
+    message(FATAL_ERROR "GLib not found. Please install libglib2.0-dev")
+endif()
+
 # Try to find rtlsdr library
 if(CMAKE_CROSSCOMPILING)
     # Cross-compiling: search in cross-compile sysroot
@@ -120,6 +141,7 @@ set(SOURCES
     src/esp/esp_sdr_device.cpp
     src/esp/remote_id.cpp
     src/esp/remote_id_receiver.cpp
+    src/esp/bluetooth_scanner.cpp
 
     # AIS
     src/ais/ais_decoder.cpp
@@ -187,6 +209,9 @@ add_executable(zerosdr ${SOURCES})
 # Include directories
 target_include_directories(zerosdr PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_include_directories(zerosdr SYSTEM PRIVATE
+    ${GLIB_INCLUDE_DIR} ${GLIB_CONFIG_DIR}
 )
 
 # Offline AIS replay tool. It shares the native decoder with the application
@@ -365,6 +390,21 @@ target_include_directories(remote_id_test PRIVATE
 )
 target_link_libraries(remote_id_test PRIVATE Threads::Threads util)
 
+# Bluetooth scanner against a simulated BlueZ on a private message bus
+# (development helper, needs dbus-daemon to run).
+add_executable(bluetooth_scanner_test
+    tests/bluetooth_scanner_test.cpp
+    src/esp/bluetooth_scanner.cpp
+    src/esp/remote_id.cpp
+)
+target_include_directories(bluetooth_scanner_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_include_directories(bluetooth_scanner_test SYSTEM PRIVATE
+    ${GLIB_INCLUDE_DIR} ${GLIB_CONFIG_DIR}
+)
+target_link_libraries(bluetooth_scanner_test PRIVATE Threads::Threads ${GIO_LIBS})
+
 # Viterbi NEON vs portable equivalence test (development helper).
 add_executable(viterbi_neon_test
     tests/viterbi_neon_test.cpp
@@ -394,6 +434,7 @@ target_link_libraries(zerosdr PRIVATE
     ALSA::ALSA
     ${PULSE_LIB}
     Freetype::Freetype
+    ${GIO_LIBS}
     welle_dab
 )
 

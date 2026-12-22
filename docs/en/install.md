@@ -35,7 +35,7 @@ It needs two M2 x 6 mm screws (not included) and is released under
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev libfftw3-dev libfaad-dev libmpg123-dev curl
+sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev libglib2.0-dev nlohmann-json3-dev libfftw3-dev libfaad-dev libmpg123-dev curl
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"

@@ -105,7 +105,10 @@ DronesPage::~DronesPage() { cleanup(); }
 
 bool DronesPage::init() { return true; }
 
-void DronesPage::cleanup() { receiver_.stop(); }
+void DronesPage::cleanup() {
+    receiver_.stop();
+    bluetooth_.stop();
+}
 
 void DronesPage::loadConfig() {
     const auto& data = AppConfig::instance().data();
@@ -114,6 +117,10 @@ void DronesPage::loadConfig() {
         const auto port = drones->find("port");
         if (port != drones->end() && port->is_string()) {
             port_ = port->get<std::string>();
+        }
+        const auto bluetooth = drones->find("bluetooth");
+        if (bluetooth != drones->end() && bluetooth->is_boolean()) {
+            use_bluetooth_ = bluetooth->get<bool>();
         }
     }
     station_ = Position{};
@@ -131,6 +138,32 @@ void DronesPage::loadConfig() {
     }
 }
 
+void DronesPage::saveConfig() const {
+    auto& data = AppConfig::instance().data();
+    if (!data.contains("drones") || !data["drones"].is_object()) {
+        data["drones"] = nlohmann::json::object();
+    }
+    data["drones"]["port"] = port_;
+    data["drones"]["bluetooth"] = use_bluetooth_;
+    AppConfig::instance().save();
+}
+
+void DronesPage::toast(const std::string& text) {
+    toast_ = text;
+    toast_until_ = Clock::now() + std::chrono::milliseconds(1500);
+}
+
+void DronesPage::toggleBluetooth() {
+    use_bluetooth_ = !use_bluetooth_;
+    if (use_bluetooth_) {
+        bluetooth_.start();
+    } else {
+        bluetooth_.stop();
+    }
+    saveConfig();
+    toast(use_bluetooth_ ? "BLUETOOTH ON" : "BLUETOOTH OFF");
+}
+
 void DronesPage::onEnter() {
     std::cout << "DronesPage: Entering" << std::endl;
     // This page does not use the RTL-SDR; do not leave it streaming.
@@ -139,11 +172,13 @@ void DronesPage::onEnter() {
     help_visible_ = false;
     details_ = false;
     receiver_.start(port_);
+    if (use_bluetooth_) bluetooth_.start();
 }
 
 void DronesPage::onExit() {
     std::cout << "DronesPage: Exiting" << std::endl;
     receiver_.stop();
+    bluetooth_.stop();
 }
 
 std::vector<unsigned> DronesPage::order() const {
@@ -189,6 +224,9 @@ bool DronesPage::handleInput(AppKeyCode key) {
             store_.clear();
             details_ = false;
             return true;
+        case APPKEY_BW:  // the B key
+            toggleBluetooth();
+            return true;
         case APPKEY_H:
             help_visible_ = true;
             return true;
@@ -198,8 +236,7 @@ bool DronesPage::handleInput(AppKeyCode key) {
 }
 
 void DronesPage::onVolumeChanged(int percent) {
-    toast_ = percent >= 0 ? "VOL " + std::to_string(percent) + "%" : "NO VOL";
-    toast_until_ = Clock::now() + std::chrono::milliseconds(1500);
+    toast(percent >= 0 ? "VOL " + std::to_string(percent) + "%" : "NO VOL");
 }
 
 void DronesPage::update(float delta_time) {
@@ -209,6 +246,7 @@ void DronesPage::update(float delta_time) {
 
     const double now = seconds();
     for (const auto& report : receiver_.takeReports()) store_.apply(report, now);
+    for (const auto& report : bluetooth_.takeReports()) store_.apply(report, now);
     store_.expire(now);
     if (!selected()) {
         // Also after two entries turned out to be the same drone.
@@ -225,8 +263,16 @@ void DronesPage::draw(const remoteid::Status& status, double now) {
         drawDetails(*drone, now);
     } else {
         drawMap(now);
-        drawList(now);
-        if (status.state != remoteid::State::Receiving) drawNoSignal(status);
+        const bool listening =
+            status.state == remoteid::State::Receiving ||
+            bluetooth_.status().state ==
+                remoteid::BluetoothScanner::State::Scanning;
+        if (!store_.drones().empty()) {
+            drawList(now);
+        } else if (listening) {
+            drawEmptyList(status);
+        }
+        if (!listening) drawNoSignal(status);
     }
     drawStatusBar(status);
     if (help_visible_) drawHelp();
@@ -332,15 +378,24 @@ std::string DronesPage::distanceText(const Drone& drone) const {
     return metersText(distanceMeters(station_, drone.position));
 }
 
+void DronesPage::drawEmptyList(const remoteid::Status& status) {
+    const Colors c = colors();
+    const int x = kListX + 4;
+    ui_.drawText(x, 50, "NO DRONES HEARD", c.bright);
+    ui_.drawText(x, 66, "LISTENING FOR", c.dim);
+    ui_.drawText(x, 77, "REMOTE ID...", c.dim);
+    if (status.state == remoteid::State::Receiving) return;
+    // Many drones only use Wi-Fi, so an empty list says little here.
+    ui_.drawText(x, 99, "BLUETOOTH ONLY", c.alert);
+    ui_.drawText(x, 110, status.state == remoteid::State::Error
+                             ? status.error.substr(0, 22).c_str()
+                             : "WI-FI NEEDS AN ESP32",
+                 c.dim);
+}
+
 void DronesPage::drawList(double now) {
     const Colors c = colors();
     const auto keys = order();
-    if (keys.empty()) {
-        ui_.drawText(kListX + 4, 60, "NO DRONES HEARD", c.bright);
-        ui_.drawText(kListX + 4, 76, "LISTENING FOR", c.dim);
-        ui_.drawText(kListX + 4, 87, "REMOTE ID...", c.dim);
-        return;
-    }
     const int index = static_cast<int>(
         std::find(keys.begin(), keys.end(), selected_) - keys.begin());
     const int first = std::max(0, index - kRows + 1);
@@ -373,10 +428,10 @@ void DronesPage::drawList(double now) {
         add(distanceText(d));
         if (!d.position.valid) {
             add("NO POSITION");
-        } else if (!stale) {
+        } else if (!stale && !emergency) {
             add(d.status == remoteid::FlightStatus::Ground ? "GROUND"
                                                            : heightText(d));
-            if (!emergency && !std::isnan(d.speed_ms)) {
+            if (!std::isnan(d.speed_ms)) {
                 add(format("%.0fM/S", d.speed_ms));
             }
         }
@@ -437,7 +492,8 @@ void DronesPage::drawDetails(const Drone& d, double now) {
     row("TEXT", d.text);
     std::string radio = sourceName(d.source);
     if (d.channel > 0) radio += " CH" + std::to_string(d.channel);
-    row("RADIO", radio + format("  %.0fDBM", d.rssi) + "  " + d.mac);
+    if (d.rssi != 0) radio += format("  %.0fDBM", d.rssi);
+    row("RADIO", radio + "  " + d.mac);
     row("LAST", ageText(now - d.last_seen) + " AGO, " +
                     std::to_string(d.reports) + " MESSAGES");
 }
@@ -464,7 +520,15 @@ void DronesPage::drawNoSignal(const remoteid::Status& status) {
         detail = status.error;
         hint = status.port + "  RETRYING...";
     }
-    drawPanel(20, 50, kWidth - 40, 50, title);
+    const auto bluetooth = bluetooth_.status();
+    std::string second = "BLUETOOTH OFF, PRESS B";
+    if (bluetooth.state == remoteid::BluetoothScanner::State::Error) {
+        second = bluetooth.error;
+    } else if (bluetooth.state == remoteid::BluetoothScanner::State::Starting) {
+        second = "STARTING BLUETOOTH...";
+    }
+    drawPanel(20, 50, kWidth - 40, 63, title);
+    ui_.drawText((kWidth - textWidth(second)) / 2, 99, second.c_str(), c.bright);
     ui_.drawText((kWidth - textWidth(detail)) / 2, 71, detail.c_str(), c.bright);
     ui_.drawText((kWidth - textWidth(hint)) / 2, 85, hint.c_str(),
                  ui::retro() ? c.dim : c.bright);
@@ -481,14 +545,28 @@ void DronesPage::drawStatusBar(const remoteid::Status& status) {
     std::string right;
     if (Clock::now() < toast_until_) {
         right = toast_;
-    } else if (status.state == remoteid::State::Receiving) {
+    } else {
         // Counts everything heard, so a silent list is not mistaken for a
         // dead receiver.
-        char counts[64];
-        std::snprintf(counts, sizeof(counts), "WI-FI %u  BLE %u  CH%d",
-                      status.info.wifi_frames, status.info.ble_adverts,
-                      status.info.channel);
-        right = counts;
+        right = status.state == remoteid::State::Receiving
+                    ? "WI-FI " + std::to_string(status.info.wifi_frames) +
+                          " BLE " + std::to_string(status.info.ble_adverts)
+                    : "NO ESP32";
+        const auto bluetooth = bluetooth_.status();
+        switch (bluetooth.state) {
+            case remoteid::BluetoothScanner::State::Scanning:
+                right += "  BT " + std::to_string(bluetooth.adverts);
+                break;
+            case remoteid::BluetoothScanner::State::Off:
+                right += "  BT OFF";
+                break;
+            case remoteid::BluetoothScanner::State::Error:
+                right += "  BT ERROR";
+                break;
+            case remoteid::BluetoothScanner::State::Starting:
+                right += "  BT ...";
+                break;
+        }
     }
     ui_.drawText(kWidth - 2 - textWidth(right), y, right.c_str(), text);
 }
@@ -497,14 +575,15 @@ void DronesPage::drawHelp() {
     static const char* const rows[][2] = {
         {"UP/DOWN", "SELECT DRONE"},
         {"ENTER", "DETAILS / BACK"},
+        {"B", "BLUETOOTH ON / OFF"},
         {"BACKSPACE", "CLEAR LIST"},
         {"TAB", "MENU"},
         {"HOLD ESC", "EXIT"},
         {"H", "CLOSE"},
     };
     const Colors c = colors();
-    drawPanel(20, 16, kWidth - 40, 126, "DRONE REMOTE ID HELP");
-    int y = 40;
+    drawPanel(20, 10, kWidth - 40, 138, "DRONE REMOTE ID HELP");
+    int y = 34;
     for (const auto& row : rows) {
         ui_.drawText(30, y, row[0], c.accent);
         ui_.drawText(112, y, row[1], c.bright);

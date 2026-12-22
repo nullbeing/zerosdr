@@ -21,7 +21,8 @@
 //   imu      - enabled, heading_up, offset_deg, invert (radar compass)
 //   esp32    - frequency_mhz, span_hz, gain (-1 = auto), peak_detector,
 //              max_hold, overlay, port ("" = auto-detect)
-//   drones   - port of the Remote ID receiver ("" = auto-detect)
+//   drones   - port of the Remote ID receiver ("" = auto-detect),
+//              bluetooth (also scan with the built-in adapter)
 //   map      - enabled, provider, url_template, proxy, dim, cache_hours
 //   ui       - theme (modern | retro: paper mode for the text pages)
 //

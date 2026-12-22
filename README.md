@@ -35,7 +35,8 @@ receiver, and predicts satellite passes with a built-in SGP4.
 - 2.4 GHz analyzer: up to 80 MHz live with Wi-Fi, Zigbee and BLE channel marks,
   using an ESP32-S3 with ESP-SDR firmware as the receiver
 - Drones: position, height, speed and pilot location of drones that broadcast
-  Remote ID, using a classic ESP32 (WROOM) as the Wi-Fi and Bluetooth receiver
+  Remote ID, using a classic ESP32 (WROOM) as the Wi-Fi and Bluetooth receiver,
+  the built-in Bluetooth, or both
 - Scanner: sweeps a band or your presets, lists what it hears, parks and plays
   it, with lockouts and hang time
 - Satellites: Celestrak TLEs, a 24 h pass list, a polar sky track with a

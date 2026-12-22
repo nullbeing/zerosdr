@@ -283,10 +283,10 @@ int main(int argc, char* argv[]) {
     g_page_manager = &page_manager;
 
     // The first registered page is the start page. Without a dongle that is
-    // the one whose ESP32 is connected.
-    const bool start_with_drones = esp_only &&
-        espsdr::Device::findPort().empty() &&
-        !remoteid::Receiver::findPorts().empty();
+    // the analyzer if its ESP32 is connected, else the drones: that page also
+    // works with the built-in Bluetooth alone.
+    const bool start_with_drones =
+        esp_only && espsdr::Device::findPort().empty();
     const auto register_esp_pages = [&] {
         auto analyzer = std::make_unique<EspSpectrumPage>(fb, sdr);
         auto drones = std::make_unique<DronesPage>(fb, sdr);
