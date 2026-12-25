@@ -73,6 +73,16 @@ struct mot_file_t {
     std::string category_title;
 };
 
+/* A service logo received by SPI (ETSI TS 102 818 / TS 102 371) */
+struct service_logo_t {
+    uint8_t ecc = 0;        // Extended Country Code, 0 if unknown
+    uint32_t sId = 0;       // Service Identifier
+    std::string mimeType;   // e.g. "image/png", may be empty
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> data;
+};
+
 enum class message_level_t { Information, Error };
 
 /* Definition of the interface all radio controllers must implement.
@@ -177,8 +187,21 @@ class ProgrammeHandlerInterface {
         virtual void onPADLengthError(size_t announced_xpad_len, size_t xpad_len) = 0;
 };
 
+/* A Data Service Handler receives the results of decoded data services,
+ * e.g. of SPI.
+ */
+class DataServiceHandlerInterface {
+    public:
+        virtual ~DataServiceHandlerInterface() { }
+
+        /* A service logo was decoded. It is called from the decoder thread,
+         * and again when a better suited or changed logo is received. */
+        virtual void onServiceLogo(const service_logo_t& logo) = 0;
+};
+
 enum class DeviceParam {
     BiasTee,
+    AirspyGainMode,     // 0 linearity, 1 sensitivity, 2 hybrid (see CAirspy)
     SoapySDRAntenna,
     SoapySDRDriverArgs,
     SoapySDRClockSource,
@@ -191,6 +214,7 @@ public:
     virtual void setFrequency(int frequency) = 0;
     virtual int getFrequency(void) const = 0;
     virtual bool is_ok(void) = 0;
+    virtual bool isConnected(void) const { return true; }
     virtual bool restart(void) = 0;
     virtual void stop(void) = 0;
     virtual void reset(void) = 0;
@@ -199,6 +223,8 @@ public:
     virtual int32_t getSamplesToRead(void) = 0;
     virtual float setGain(int gain) = 0;
     virtual float getGain(void) const = 0;
+    // Gain index currently set (also by the AGC), -1 if unknown
+    virtual int getGainIndex(void) const { return -1; }
     virtual int getGainCount(void) = 0;
     virtual void setAgc(bool agc) = 0;
     virtual std::string getDescription(void) = 0;

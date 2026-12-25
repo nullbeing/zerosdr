@@ -50,7 +50,19 @@ public:
     std::vector<DSPCOMPLEX> getSpectrumSamples(int) override { return {}; }
 
     int32_t getSamplesToRead() override {
-        return static_cast<int32_t>((iq_.size() - position_ + sdr_.getAvailableSamples()) / 2);
+        // The OFDM thread calls this in a loop with a 10 us sleep until enough
+        // samples have arrived. The tuner delivers 8 ms blocks, so that loop
+        // woke up thousands of times per block. When less than the largest
+        // single request (a null symbol, 2656 samples) is pending, wait for the
+        // next block instead; the thread then runs once per block.
+        constexpr size_t kLargestRequest = 2656;
+        const uint64_t serial = sdr_.dataSerial();
+        size_t pending = (iq_.size() - position_ + sdr_.getAvailableSamples()) / 2;
+        if (pending < kLargestRequest) {
+            sdr_.waitForData(serial, 3ms);
+            pending = (iq_.size() - position_ + sdr_.getAvailableSamples()) / 2;
+        }
+        return static_cast<int32_t>(pending);
     }
 
     int32_t getSamples(DSPCOMPLEX* output, int32_t count) override {

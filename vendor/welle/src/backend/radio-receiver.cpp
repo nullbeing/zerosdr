@@ -77,7 +77,12 @@ RadioReceiver::RadioReceiver(
         mscHandler,
         ficHandler,
         rro)
-{ }
+{
+    ficHandler.fibProcessor.setReconfigurationCallback(
+            [this](int16_t cifIndex, const std::vector<Subchannel>& subChannels) {
+                mscHandler.reconfigure(cifIndex, subChannels);
+            });
+}
 
 void RadioReceiver::restart(bool doScan)
 {
@@ -113,7 +118,9 @@ void RadioReceiver::setReceiverOptions(const RadioReceiverOptions rro)
         "TII: " << rro.decodeTII <<
         " disable coarse corr: " << rro.disableCoarseCorrector <<
         " freqsync: " << fsm <<
-        " fft placement: " << fftPlacementMethodToString(rro.fftPlacementMethod) << endl;
+        " fft placement: " << fftPlacementMethodToString(rro.fftPlacementMethod) <<
+        " demodulation: " << (rro.demodulationMethod == DemodulationMethod::Coherent ?
+                "coherent" : "differential") << endl;
     ofdmProcessor.setReceiverOptions(rro);
 }
 
@@ -153,20 +160,48 @@ bool RadioReceiver::playProgramme(ProgrammeHandlerInterface& handler,
 
             if (subch.valid()) {
                 if (unique) {
-                    mscHandler.stopProcessing();
+                    mscHandler.stopAudioProcessing();
                 }
 
                 if (sc.audioType() == AudioServiceComponentType::DAB ||
                     sc.audioType() == AudioServiceComponentType::DABPlus) {
-                    mscHandler.addSubchannel(
+                    return mscHandler.addSubchannel(
                             handler, sc.audioType(), dumpFileName, subch);
-                    return true;
                 }
             }
         }
     }
 
     return false;
+}
+
+size_t RadioReceiver::startSpiDecoding(DataServiceHandlerInterface& handler,
+        const std::string& dumpFilePrefix)
+{
+    size_t count = 0;
+    for (const auto& sc : ficHandler.fibProcessor.getSpiComponents()) {
+        const auto subch = ficHandler.fibProcessor.getSubchannel(sc);
+        if (!subch.valid()) {
+            continue;
+        }
+
+        std::string dumpFileName;
+        if (!dumpFilePrefix.empty()) {
+            dumpFileName = dumpFilePrefix + std::to_string(subch.subChId) + ".bin";
+        }
+
+        // DG flag 0: MSC data groups are used
+        if (mscHandler.addDataSubchannel(handler, sc.packetAddress,
+                    sc.DGflag == 0, dumpFileName, subch)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+std::vector<ServiceComponent> RadioReceiver::getSpiComponents() const
+{
+    return ficHandler.fibProcessor.getSpiComponents();
 }
 
 uint16_t RadioReceiver::getEnsembleId(void) const
@@ -177,6 +212,11 @@ uint16_t RadioReceiver::getEnsembleId(void) const
 uint8_t RadioReceiver::getEnsembleEcc(void) const
 {
     return ficHandler.fibProcessor.getEnsembleEcc();
+}
+
+uint8_t RadioReceiver::getAnnouncedServiceCount(void) const
+{
+    return ficHandler.fibProcessor.getAnnouncedServiceCount();
 }
 
 DabLabel RadioReceiver::getEnsembleLabel(void) const

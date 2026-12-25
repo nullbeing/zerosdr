@@ -80,8 +80,24 @@ class RadioReceiver {
 
         bool removeServiceToDecode(const Service& s);
 
+        /* Decode the SPI services of the ensemble (station logos) in
+         * addition to the audio services. Can be called repeatedly, e.g.
+         * when the FIC is complete. Returns the number of SPI components
+         * being decoded. If dumpFilePrefix is not empty, the logical
+         * frames of each SPI subchannel are written to
+         * <dumpFilePrefix><SubChId>.bin */
+        size_t startSpiDecoding(DataServiceHandlerInterface& handler,
+                const std::string& dumpFilePrefix = std::string());
+
+        /* Packet mode components that carry or may carry SPI */
+        std::vector<ServiceComponent> getSpiComponents(void) const;
+
         uint16_t getEnsembleId(void) const;
         uint8_t getEnsembleEcc(void) const;
+
+        /* Number of services the ensemble announces, 0 if it does not.
+         * Tells whether the service list is complete. */
+        uint8_t getAnnouncedServiceCount(void) const;
         DabLabel getEnsembleLabel(void) const;
         std::vector<Service> getServiceList(void) const;
 
@@ -103,6 +119,7 @@ class RadioReceiver {
         RadioReceiverStats getReceiverStats() const;
 
     private:
+        friend class TestDabAudioBounds;
         bool playProgramme(ProgrammeHandlerInterface& handler,
                 const Service& s,
                 const std::string& dumpFileName,

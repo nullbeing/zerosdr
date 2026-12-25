@@ -39,7 +39,6 @@ class FrequencyInterleaver
     public:
         FrequencyInterleaver(const DABParams& param);
         int16_t mapIn(int16_t);
-        const int16_t *table() const { return permTable.data(); }
 
     private:
         std::vector<int16_t> permTable;

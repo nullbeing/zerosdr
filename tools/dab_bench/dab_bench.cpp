@@ -107,24 +107,37 @@ int main(int argc, char** argv) {
     const int seconds = argc > 3 ? std::atoi(argv[3]) : 20;
     SDRController tuner;
     dab::Receiver radio(tuner);
+    const auto start = std::chrono::steady_clock::now();
+    auto since = [&] {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
     radio.scan({{"bench", g_freq}});
     for (int i = 0; i < 1000 && radio.state() != dab::Receiver::State::ScanComplete; ++i) {
         radio.update();
         std::this_thread::sleep_for(30ms);
     }
     const auto& list = radio.results();
-    auto it = std::find_if(list.begin(), list.end(),
+    // DAB_BENCH_SERVICE (substring of the name) picks the service so that runs of
+    // different builds decode the same audio; default is Hitradio Ö3, then any DAB+.
+    const char* wanted = std::getenv("DAB_BENCH_SERVICE");
+    auto it = wanted ? std::find_if(list.begin(), list.end(), [&](const auto& s) {
+                           return s.dab_plus && s.name.find(wanted) != std::string::npos; })
+                     : std::find_if(list.begin(), list.end(),
                            [](const auto& s) { return s.service_id == 0xA203 && s.dab_plus; });
     if (it == list.end())
         it = std::find_if(list.begin(), list.end(), [](const auto& s) { return s.dab_plus; });
-    std::printf("scan found %zu stations\n", list.size());
+    std::printf("scan found %zu stations after %.1fs\n", list.size(), since());
     if (it == list.end()) return 2;
     radio.play(*it);
     while (radio.state() != dab::Receiver::State::Playing) {
         radio.update();
         std::this_thread::sleep_for(30ms);
-        if (radio.state() == dab::Receiver::State::Error) return 3;
+        if (radio.state() == dab::Receiver::State::Error) {
+            std::printf("error while starting playback: %s\n", radio.error().c_str());
+            return 3;
+        }
     }
+    std::printf("playing after %.1fs\n", since());
     rusage a{}, b{};
     getrusage(RUSAGE_SELF, &a);
     const auto t0 = std::chrono::steady_clock::now();
@@ -138,6 +151,8 @@ int main(int argc, char** argv) {
     const double user = sec(b.ru_utime) - sec(a.ru_utime), sys = sec(b.ru_stime) - sec(a.ru_stime);
     std::printf("playing %s: %.1fs wall, %.2fs CPU => %.1f%% of one core (user %.2f sys %.2f)\n",
                 it->name.c_str(), wall, user + sys, 100 * (user + sys) / wall, user, sys);
+    std::printf("context switches: %.0f voluntary/s, %.0f involuntary/s\n",
+                (b.ru_nvcsw - a.ru_nvcsw) / wall, (b.ru_nivcsw - a.ru_nivcsw) / wall);
     threadCpu();
     radio.stop();
     return 0;

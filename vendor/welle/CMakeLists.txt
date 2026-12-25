@@ -11,24 +11,31 @@ endif()
 
 add_library(welle_dab STATIC
     src/backend/charsets.cpp
+    src/backend/coarse-frequency.cpp
     src/backend/dab-audio.cpp
     src/backend/dab-constants.cpp
     src/backend/dab_decoder.cpp
     src/backend/dabplus_decoder.cpp
     src/backend/decoder_adapter.cpp
     src/backend/eep-protection.cpp
+    src/backend/ensemble_wait.cpp
     src/backend/fib-processor.cpp
     src/backend/fic-handler.cpp
     src/backend/freq-interleaver.cpp
+    src/backend/frequency-shifter.cpp
+    src/backend/mot-carousel.cpp
     src/backend/mot_manager.cpp
+    src/backend/mp2_scf_crc.cpp
     src/backend/msc-handler.cpp
     src/backend/ofdm-decoder.cpp
     src/backend/ofdm-processor.cpp
+    src/backend/packet-decoder.cpp
     src/backend/pad_decoder.cpp
     src/backend/phasereference.cpp
     src/backend/phasetable.cpp
     src/backend/protTables.cpp
     src/backend/radio-receiver.cpp
+    src/backend/spi-decoder.cpp
     src/backend/tii-decoder.cpp
     src/backend/tools.cpp
     src/backend/uep-protection.cpp
@@ -36,7 +43,6 @@ add_library(welle_dab STATIC
     src/libs/fec/decode_rs_char.c
     src/libs/fec/encode_rs_char.c
     src/libs/fec/init_rs_char.c
-    src/various/Xtan2.cpp
     src/various/fft.cpp
     src/various/profiling.cpp
 )

@@ -18,6 +18,7 @@
 
 #include <string>
 #include <iostream>
+#include <stdexcept>
 #include "mot_manager.h"
 
 
@@ -31,7 +32,8 @@ void MOTEntity::AddSeg(int seg_number, bool last_seg, const uint8_t* data, size_
 
 	// copy data
 	segs[seg_number] = seg_t(len);
-	memcpy(&segs[seg_number][0], data, len);
+	if (len != 0)
+        memcpy(segs[seg_number].data(), data, len);
 	size += len;
 }
 
@@ -53,7 +55,8 @@ std::vector<uint8_t> MOTEntity::GetData() {
 	// concatenate all segments
 	for(int i = 0; i <= last_seg_number; i++) {
 		seg_t& seg = segs[i];
-		memcpy(&result[offset], &seg[0], seg.size());
+		if (!seg.empty())
+            memcpy(result.data() + offset, seg.data(), seg.size());
 		offset += seg.size();
 	}
 
@@ -103,8 +106,28 @@ bool MOTObject::ParseCheckHeader(MOT_FILE& target_file) {
 	std::string old_content_name = file.content_name;
 	std::string new_content_name;
 
+	if(!ParseMOTHeaderExtension(data.data() + 7, data.size() - 7, file, new_content_name))
+		return false;
+
+	if(!header_update) {
+		// ensure actual header is processed only once
+		header_received = true;
+	} else {
+		// ensure matching content name
+		if(new_content_name != old_content_name)
+			return false;
+	}
+
+	target_file = file;
+	return true;
+}
+
+bool ParseMOTHeaderExtension(const uint8_t* ext_data, size_t ext_len, MOT_FILE& file,
+		std::string& new_content_name) {
+	const std::vector<uint8_t> data(ext_data, ext_data + ext_len);
+
     // parse/check header extension
-	for(size_t offset = 7; offset < data.size();) {
+	for(size_t offset = 0; offset < data.size();) {
 		int pli = data[offset] >> 6;
 		int param_id = data[offset] & 0x3F;
 		offset++;
@@ -137,12 +160,14 @@ bool MOTObject::ParseCheckHeader(MOT_FILE& target_file) {
 			break;
 		}
 
-		if(offset + data_len - 1 >= data.size())
+		if(offset > data.size() || data_len > data.size() - offset)
 			return false;
 
 		// process parameter
 		switch(param_id) {
         case 0x04:	// ExpireTime
+            if(data_len < 1)
+                return false;
             file.expire_time = data[offset]; // TODO not tested
             break;
 		case 0x05:	// TriggerTime
@@ -156,35 +181,83 @@ bool MOTObject::ParseCheckHeader(MOT_FILE& target_file) {
 			if(data_len == 0)
 				return false;
 			//file.content_name = CharsetTools::ConvertTextToUTF8(&data[offset + 1], data_len - 1, data[offset] >> 4, true, &file.content_name_charset);
-            file.content_name = toUtf8StringUsingCharset ( (const char *)&data[offset + 1], (CharacterSet) (data[offset] >> 4), data_len - 1);
+            // A zero length means null-terminated input to the charset helper.
+            // Handle a charset-only (empty) name without reading past the field.
+            // The shared helper also serves legacy labels. Keep stricter
+            // malformed-MOT rejection here rather than changing their policy.
+            if ((CharacterSet)(data[offset] >> 4) == CharacterSet::UnicodeUcs2) {
+                if ((data_len - 1) % sizeof(char16_t) != 0)
+                    return false;
+                // codecvt implementations differ on malformed surrogates:
+                // MSVC may accept a lone low surrogate, and a trailing high
+                // surrogate may be silently ignored. Validate every code unit
+                // before conversion, preserving support for valid pairs.
+                bool needs_low_surrogate = false;
+                for (size_t i = 1; i < data_len; i += sizeof(char16_t)) {
+                    char16_t unit;
+                    memcpy(&unit, data.data() + offset + i, sizeof(unit));
+                    if (needs_low_surrogate) {
+                        if (unit < 0xdc00 || unit > 0xdfff)
+                            return false;
+                        needs_low_surrogate = false;
+                    }
+                    else if (unit >= 0xd800 && unit <= 0xdbff) {
+                        needs_low_surrogate = true;
+                    }
+                    else if (unit >= 0xdc00 && unit <= 0xdfff) {
+                        return false;
+                    }
+                }
+                if (needs_low_surrogate)
+                    return false;
+            }
+            try {
+                file.content_name = data_len == 1 ? std::string() :
+                    toUtf8StringUsingCharset(data.data() + offset + 1,
+                        (CharacterSet) (data[offset] >> 4), data_len - 1);
+            }
+            catch (const std::range_error&) {
+                // Invalid or incomplete character sequences are malformed
+                // input, not an exception that may escape the sample worker.
+                return false;
+            }
 			new_content_name = file.content_name;
 //			fprintf(stderr, "ContentName: '%s'\n", file.content_name.c_str());
 			break;
+		case 0x10:	// MimeType
+			file.mime_type = std::string((const char*) (data.data() + offset), data_len);
+			break;
+		case 0x11:	// CompressionType
+			if(data_len >= 1)
+				file.compression_type = data[offset];
+			break;
+		case 0x21:	// ProfileSubset (SPI: list of profile IDs, 0x02 = advanced)
+			for(size_t i = 0; i < data_len; i++)
+				if(data[offset + i] == 0x02)
+					file.profile_advanced = true;
+			break;
+		case 0x23:	// CAInfo
+			file.ca_info = true;
+			break;
+		// The IDs from 0x25 on are application specific. The following are
+		// the ones of the slideshow; SPI uses them for ScopeStart/End/ID.
         case 0x25:  // Category/SlideID
+            if(data_len < 2)
+                break;
             file.category = data[offset];
             file.slide_id = data[offset+1];
             break;
 		case 0x26:	// CategoryTitle
-            file.category_title = std::string((char*) &data[offset], data_len);	// already UTF-8
+            file.category_title = std::string((const char*) (data.data() + offset), data_len);	// already UTF-8
 			break;
 		case 0x27:	// ClickThroughURL
-			file.click_through_url = std::string((char*) &data[offset], data_len);	// already UTF-8
+			file.click_through_url = std::string((const char*) (data.data() + offset), data_len);	// already UTF-8
 //			fprintf(stderr, "ClickThroughURL: '%s'\n", file.click_through_url.c_str());
 			break;
 		}
 		offset += data_len;
 	}
 
-	if(!header_update) {
-		// ensure actual header is processed only once
-		header_received = true;
-	} else {
-		// ensure matching content name
-		if(new_content_name != old_content_name)
-			return false;
-	}
-
-	target_file = file;
 	return true;
 }
 

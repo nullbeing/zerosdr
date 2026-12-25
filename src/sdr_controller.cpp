@@ -251,6 +251,15 @@ void SDRController::rtlsdr_callback(unsigned char* buf, uint32_t len, void* ctx)
 
     // Update write position
     controller->write_pos = (current_write + len) % controller->ring_buffer_size;
+    controller->data_serial.fetch_add(1, std::memory_order_release);
+    controller->data_cv.notify_all();
+}
+
+bool SDRController::waitForData(uint64_t seen, std::chrono::milliseconds timeout) {
+    std::unique_lock<std::mutex> lock(buffer_mutex);
+    return data_cv.wait_for(lock, timeout, [&] {
+        return data_serial.load(std::memory_order_acquire) != seen || !capturing;
+    });
 }
 
 void SDRController::captureLoop() {

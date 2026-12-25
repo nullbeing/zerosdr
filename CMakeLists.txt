@@ -331,14 +331,14 @@ target_include_directories(scanner_dsp_test PRIVATE
 )
 target_link_libraries(scanner_dsp_test PRIVATE ${M_LIB})
 
-# Viterbi NEON vs portable equivalence test (development helper).
-add_executable(viterbi_neon_test
-    tests/viterbi_neon_test.cpp
+# Viterbi SIMD vs portable equivalence test (development helper).
+add_executable(viterbi_simd_test
+    tests/viterbi_simd_test.cpp
 )
-target_include_directories(viterbi_neon_test PRIVATE
+target_include_directories(viterbi_simd_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-target_link_libraries(viterbi_neon_test PRIVATE welle_dab)
+target_link_libraries(viterbi_simd_test PRIVATE welle_dab)
 
 # Channel plan helpers: formatMHz / parseMHz / channelLabel.
 add_executable(dab_channels_test
