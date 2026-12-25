@@ -674,7 +674,8 @@ void SatPage::trackAudioLoop() {
             std::lock_guard<std::mutex> lock(demod_mutex_);
             demod_.demodulate(iq_samples, pcm_samples);
         }
-        if (!muted && audio_.isOpen() && !pcm_samples.empty()) {
+        audio_ok_ = audio_.ensureOpen();
+        if (audio_ok_ && !pcm_samples.empty()) {
             audio_.write(pcm_samples);
         }
     }

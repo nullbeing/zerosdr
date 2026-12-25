@@ -392,7 +392,7 @@ void SDRPage::audioLoop() {
         }
 
         // Always drain the ring so it stays fresh, even when audio is muted.
-        if (!audio_enabled_.load() || !audio_.isOpen()) {
+        if (!audio_enabled_.load() || !audio_.ensureOpen()) {
             continue;
         }
 

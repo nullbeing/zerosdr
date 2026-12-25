@@ -764,7 +764,7 @@ bool ScannerPage::listenChunk() {
         table_.expire(t, kKeepSeconds);
     }
 
-    if (audio_.isOpen()) {
+    if (audio_.ensureOpen()) {
         // Keep feeding the sound card while parked so the stream never
         // underruns; silence when squelched or muted.
         if (!play || muted_.load()) std::fill(pcm.begin(), pcm.end(), 0);

@@ -13,9 +13,26 @@ AudioOutput::~AudioOutput() {
 
 bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channels,
                        bool nonblocking) {
-    this->sample_rate = sample_rate;
+    device_ = device_name;
+    requested_rate_ = sample_rate;
     this->channels = channels;
     nonblocking_ = nonblocking;
+    failed_opens_ = 0;
+    return open();
+}
+
+bool AudioOutput::ensureOpen() {
+    if (pcm_handle) return true;
+    const auto interval = std::chrono::seconds(failed_opens_ < 15 ? 1 : 10);
+    if (std::chrono::steady_clock::now() - last_attempt_ < interval) return false;
+    return open();
+}
+
+bool AudioOutput::open() {
+    const char* const device_name = device_.c_str();
+    sample_rate = requested_rate_;
+    last_attempt_ = std::chrono::steady_clock::now();
+    ++failed_opens_;  // cleared at the end, once the output is usable
     const int open_mode = nonblocking_ ? SND_PCM_NONBLOCK : 0;
 
     int err;
@@ -40,8 +57,11 @@ bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channe
             }
         }
         if (err < 0) {
-            std::cerr << "Cannot open audio device " << device_name << ": "
-                      << snd_strerror(primary_err) << std::endl;
+            // Once per streak; ensureOpen() may retry many times.
+            if (failed_opens_ == 1) {
+                std::cerr << "Cannot open audio device " << device_name << ": "
+                          << snd_strerror(primary_err) << std::endl;
+            }
             return false;
         }
     }
@@ -142,6 +162,7 @@ bool AudioOutput::init(const char* device_name, uint32_t sample_rate, int channe
         write(silence);
     }
 
+    failed_opens_ = 0;
     return true;
 }
 
