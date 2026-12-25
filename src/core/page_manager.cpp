@@ -556,6 +556,8 @@ void PageManager::openPageMenu() {
     const int dab_index = index_of("DAB+");
     const int sat_index = index_of("SAT");
     const int settings_index = index_of("Settings");
+    const int esp_index = index_of("2.4 GHz");
+    const int drones_index = index_of("Drones");
 
     // Pages the operator hid in Settings > MENU ITEMS.
     std::vector<std::string> hidden;
@@ -589,12 +591,12 @@ void PageManager::openPageMenu() {
         if (!shortcut) placed[(size_t)page_index] = true;
     };
 
-    // Radio pages in registration order, then the radar shortcut, then the
-    // tracker/capture pages, then whatever is left (DAB+, Settings).
+    // Radio pages in registration order, then the tracker/capture pages,
+    // Settings, and finally the ESP32 / Remote ID pages.
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (i == ais_index || i == aprs_index || i == fax_index ||
             i == scanner_index || i == dab_index || i == sat_index ||
-            i == settings_index) {
+            i == settings_index || i == esp_index || i == drones_index) {
             continue;
         }
         add(i, false);
@@ -606,6 +608,8 @@ void PageManager::openPageMenu() {
     add(dab_index, false);
     add(sat_index, false);
     add(settings_index, false);
+    add(esp_index, false);
+    add(drones_index, false);
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (!placed[(size_t)i] && i != dab_index && i != settings_index &&
             i != adsb_index) {

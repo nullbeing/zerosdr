@@ -14,6 +14,7 @@ zerosdr (0.6.0) trixie; urgency=medium
     SIMD Viterbi test and dab_bench diagnostics
   * Audio: reopen the output automatically when the codec is temporarily
     busy (SDR, Scanner, Satellite and DAB+ playback)
+  * Menu: 2.4 GHz and Drones tiles moved to the end of the page menu
   * Scanner, MODERN/RETRO themes, Settings page, ACARS map marker, ADSB
     graphite list/detail, SAT unification and updated help/README docs
 

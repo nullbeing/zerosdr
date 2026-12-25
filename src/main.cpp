@@ -310,8 +310,6 @@ int main(int argc, char* argv[]) {
         std::make_unique<SpectrumPage>(fb, sdr, input);
     page_manager.registerPage(std::move(spectrum_page));
 
-    if (!esp_only) register_esp_pages();
-
     page_manager.registerPage(std::make_unique<RfiPage>(fb, sdr));
 
     // One compass instance shared by the ADSB radar and the satellite sky
@@ -340,6 +338,7 @@ int main(int argc, char* argv[]) {
         [adsb] { adsb->releaseReceiver(); }));
     page_manager.registerPage(std::make_unique<SatPage>(fb, sdr, audio_output, imu_compass));
     page_manager.registerPage(std::make_unique<SettingsPage>(fb));
+    if (!esp_only) register_esp_pages();
 
     std::cout << "Starting main loop with " << 14 << " pages..." << std::endl;
 
