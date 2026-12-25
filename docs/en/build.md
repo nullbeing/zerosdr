@@ -9,7 +9,7 @@ Install required dependencies:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev nlohmann-json3-dev git \
+sudo apt-get install -y build-essential cmake librtlsdr-dev libasound2-dev libpulse-dev libfreetype-dev libglib2.0-dev nlohmann-json3-dev git \
     libfftw3-dev libfaad-dev libmpg123-dev
 ```
 
