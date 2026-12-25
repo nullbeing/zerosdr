@@ -7,3 +7,7 @@
 # the common RTL2832U IDs directly.
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", ENV{ID_SOFTWARE_RADIO}="1", MODE="0666"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", ENV{ID_SOFTWARE_RADIO}="1", MODE="0666"
+
+# ESP32 boards with ESP-SDR firmware (native USB Serial/JTAG port), used by the
+# 2.4 GHz analyzer. ModemManager would probe the port and disturb the stream.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", MODE="0666", ENV{ID_MM_DEVICE_IGNORE}="1"

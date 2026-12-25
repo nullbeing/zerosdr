@@ -21,7 +21,7 @@ enum AppKeyCode {
     APPKEY_V,      // Volume up
     APPKEY_C,      // Volume down
     APPKEY_S,      // Adjust squelch
-    APPKEY_E,      // Cycle FM deemphasis (50/75us)
+    APPKEY_E,      // Continue with the ESP32 when no RTL-SDR is found
     APPKEY_T,      // Cycle tuning step (Auto / 100Hz / 1k / 5k / 10k / 100k / 1M)
     APPKEY_U,      // Toggle AIS NMEA UDP export
     APPKEY_SPACE,  // Toggle audio

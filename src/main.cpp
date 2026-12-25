@@ -14,6 +14,7 @@
 #include "pages/sdr_page.h"
 #include "pages/adsb_page.h"
 #include "pages/spectrum_page.h"
+#include "pages/esp_spectrum_page.h"
 #include "pages/rfi_page.h"
 #include "pages/ais_page.h"
 #include "pages/aprs_page.h"
@@ -144,7 +145,11 @@ int main(int argc, char* argv[]) {
     SDRController sdr;
     bool sdr_initialized = false;
 
-    while (!sdr_initialized && running) {
+    // Without a dongle the ESP32 analyzer still works. It then becomes the
+    // start page; the RTL-SDR pages keep retrying the dongle when opened.
+    bool esp_only = false;
+
+    while (!sdr_initialized && !esp_only && running) {
         if (sdr.init(0)) {
             sdr_initialized = true;
             std::cout << "RTL-SDR device initialized" << std::endl;
@@ -185,7 +190,7 @@ int main(int argc, char* argv[]) {
         sdr_ui.renderDialog(
             "RTL-SDR Not Found",
             "Check USB permissions / connection",
-            "R: Retry | Q: Quit"
+            "R: Retry | E: ESP32 | Q: Quit"
         );
         fb.update();
 
@@ -199,6 +204,12 @@ int main(int argc, char* argv[]) {
                 case APPKEY_R:
                     waiting = false;
                     std::cout << "Retrying RTL-SDR initialization..." << std::endl;
+                    break;
+
+                case APPKEY_E:
+                    waiting = false;
+                    esp_only = true;
+                    std::cout << "Continuing with the ESP32 analyzer" << std::endl;
                     break;
 
                 case APPKEY_SCREENSHOT: {
@@ -224,30 +235,32 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (!sdr_initialized) {
+    if (!sdr_initialized && !esp_only) {
         std::cerr << "Failed to initialize RTL-SDR device" << std::endl;
         return 1;
     }
 
     // Configure SDR with command-line parameters
-    sdr.setFrequency(center_freq);
-    sdr.setSampleRate(sample_rate);
-    if (gain >= 0) {
-        sdr.setAutoGain(false);
-        sdr.setGain(gain);
-        sdr.setAGCMode(false);
-    } else {
-        sdr.setAutoGain(true);
-        sdr.setAGCMode(true);
+    if (sdr_initialized) {
+        sdr.setFrequency(center_freq);
+        sdr.setSampleRate(sample_rate);
+        if (gain >= 0) {
+            sdr.setAutoGain(false);
+            sdr.setGain(gain);
+            sdr.setAGCMode(false);
+        } else {
+            sdr.setAutoGain(true);
+            sdr.setAGCMode(true);
+        }
+
+        std::cout << "Frequency: " << center_freq << " Hz" << std::endl;
+        std::cout << "Sample rate: " << sample_rate << " Hz" << std::endl;
+        std::cout << "Gain: " << (gain >= 0 ? std::to_string(gain) : "auto") << std::endl;
+
+        // Start SDR capture for SDRPage
+        sdr.startCapture();
+        std::cout << "SDR capture started" << std::endl;
     }
-
-    std::cout << "Frequency: " << center_freq << " Hz" << std::endl;
-    std::cout << "Sample rate: " << sample_rate << " Hz" << std::endl;
-    std::cout << "Gain: " << (gain >= 0 ? std::to_string(gain) : "auto") << std::endl;
-
-    // Start SDR capture for SDRPage
-    sdr.startCapture();
-    std::cout << "SDR capture started" << std::endl;
 
     // Initialize audio output
     AudioOutput audio_output;
@@ -268,6 +281,11 @@ int main(int argc, char* argv[]) {
     PageManager page_manager(fb, input);
     g_page_manager = &page_manager;
 
+    // The first registered page is the start page.
+    if (esp_only) {
+        page_manager.registerPage(std::make_unique<EspSpectrumPage>(fb, sdr));
+    }
+
     // Create and register SDR page
     auto sdr_page = std::make_unique<SDRPage>(fb, sdr, audio_output, sdr_ui, input);
     page_manager.registerPage(std::move(sdr_page));
@@ -277,6 +295,10 @@ int main(int argc, char* argv[]) {
     auto spectrum_page =
         std::make_unique<SpectrumPage>(fb, sdr, input);
     page_manager.registerPage(std::move(spectrum_page));
+
+    if (!esp_only) {
+        page_manager.registerPage(std::make_unique<EspSpectrumPage>(fb, sdr));
+    }
 
     page_manager.registerPage(std::make_unique<RfiPage>(fb, sdr));
 
@@ -307,7 +329,7 @@ int main(int argc, char* argv[]) {
     page_manager.registerPage(std::make_unique<SatPage>(fb, sdr, audio_output, imu_compass));
     page_manager.registerPage(std::make_unique<SettingsPage>(fb));
 
-    std::cout << "Starting main loop with " << 12 << " pages..." << std::endl;
+    std::cout << "Starting main loop with " << 13 << " pages..." << std::endl;
 
     // Run main loop (PageManager handles everything)
     int exit_code = page_manager.run();

@@ -19,6 +19,8 @@
 //   ais      - udp_export, udp_host, udp_port (NMEA 0183 feed)
 //   dab      - stations found by the DAB/DAB+ receiver
 //   imu      - enabled, heading_up, offset_deg, invert (radar compass)
+//   esp32    - frequency_mhz, span_hz, gain (-1 = auto), peak_detector,
+//              max_hold, overlay, port ("" = auto-detect)
 //   map      - enabled, provider, url_template, proxy, dim, cache_hours
 //   ui       - theme (modern | retro: paper mode for the text pages)
 //

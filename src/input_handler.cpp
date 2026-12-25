@@ -373,6 +373,7 @@ AppKeyCode InputHandler::translateKeyCode(int linux_keycode,
         case KEY_M:        return APPKEY_M;
         case KEY_G:        return APPKEY_G;
         case KEY_D:        return APPKEY_D;
+        case KEY_E:        return APPKEY_E;
         case KEY_VOLUMEUP:   return APPKEY_V;
         case KEY_VOLUMEDOWN: return APPKEY_C;
         case KEY_S:        return shift_pressed ? APPKEY_SCREENSHOT : APPKEY_S;

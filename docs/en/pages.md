@@ -426,6 +426,49 @@ Notes:
   the SDR and ADSB pages.
 
 
+## 2.4 GHz analyzer (ESP32)
+
+`Tab` → **2.4 GHz**. Uses an ESP32-S3 board with the
+[ESP-SDR](https://github.com/ESPARGOS/esp-sdr) firmware instead of the RTL-SDR.
+The chip computes the FFTs itself and sends finished spectra, so the page shows
+16, 40 or 80 MHz at once without sweeping. It is a display-only mode: there is
+no audio and nothing is decoded.
+
+Flash the board with the ESP-SDR
+[browser installer](https://espargos.net/espsdr/app/flash.html) and connect its
+**native USB** port (marked `USB`, not `UART`). The page finds the board by its
+USB ID (303a:1001) and reconnects after an unplug. The RTL-SDR can stay
+connected; without one, press `E` in the "RTL-SDR Not Found" dialog to start
+directly on this page.
+
+| Key | Action |
+|-----|--------|
+| `←` / `→` | Tune by 2, 5 or 10 MHz, depending on the span |
+| `↑` / `↓` | Span 16 / 40 / 80 MHz |
+| `0`–`9`, `Enter` | Tune to a frequency in MHz (1850–2850) |
+| `Enter` | Whole 2.4 GHz band (2442 MHz, 80 MHz span) |
+| `G`, `+` / `-` | Automatic / manual gain, manual gain index |
+| `D` | Detector: peak (short bursts stay visible) or mean power |
+| `P` | Max hold, decays at 1.5 dB/s |
+| `L` | Channel marks: Wi-Fi, Zigbee, BLE advertising, off |
+| `Space` | Pause |
+| `H` | Key list |
+
+Notes:
+
+- `COV` is the share of the signal that went into an FFT. The chip cannot
+  analyze everything it receives, so single short bursts can be missed.
+- Levels are dBFS, not dBm: the gain is not calibrated. The default is a manual
+  gain index of 50. Automatic gain settles on Wi-Fi packets, which raises the
+  noise floor and makes levels jump.
+- The three FFT bins around the center frequency are interpolated to hide the
+  receiver's own carrier leakage. Retune slightly to look at that spot.
+- The tuner only works from about 1850 to 2800 MHz. Outside that the display
+  still moves, but it does not show the selected frequency.
+- Strong signals just outside the span can appear mirrored at its edges.
+- Settings are stored in the `esp32` section of the configuration. Set
+  `esp32.port` to a device path if the automatic search picks the wrong board.
+
 ## HF weather fax
 
 ![Weather fax page with the panadapter and the tone meters](../../images/fax-page.png)
