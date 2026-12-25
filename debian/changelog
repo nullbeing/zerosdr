@@ -1,3 +1,24 @@
+zerosdr (0.6.0) trixie; urgency=medium
+
+  * New 2.4 GHz analyzer page for ESP32-S3 receivers running ESP-SDR
+    firmware: live 16/40/80 MHz spectrum and waterfall, max hold, manual
+    gain and Wi-Fi/Zigbee/BLE channel marks; USB udev rule and driver test
+  * New Drones page for Open Drone ID (Remote ID): list, map and detail
+    with an ESP32 receiver firmware (Wi-Fi + Bluetooth LE) and the built-in
+    Bluetooth adapter via BlueZ; reports are merged by drone ID; adds
+    libglib2.0-dev build dependency and decoder/Bluetooth tests
+  * SDR/Wi-Fi-less start: press E in the RTL-SDR Not Found dialog to use
+    the ESP32 analyzer or Drones pages
+  * DAB/DAB+: updated vendored welle.io to current upstream and wait for
+    tuner blocks instead of polling (lower CPU and context switches);
+    SIMD Viterbi test and dab_bench diagnostics
+  * Audio: reopen the output automatically when the codec is temporarily
+    busy (SDR, Scanner, Satellite and DAB+ playback)
+  * Scanner, MODERN/RETRO themes, Settings page, ACARS map marker, ADSB
+    graphite list/detail, SAT unification and updated help/README docs
+
+ -- Weiming Feng <bestedwin@gmail.com>  Fri, 25 Dec 2026 17:30:00 +0800
+
 zerosdr (0.5.10) trixie; urgency=medium
 
   * Settings page: system backlight, observer latitude/longitude with a

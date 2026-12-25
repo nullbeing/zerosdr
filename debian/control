@@ -23,5 +23,7 @@ Description: Pocket SDR receiver for Cardputer Zero and Linux handhelds
   - ADSB radar, aircraft list and PFD detail view
   - AIS vessels with map/CPA and NMEA UDP output
   - ACARS messages and APRS station tracking
-  - Wideband spectrum and RFI survey pages
+  - Scanner, wideband spectrum and RFI survey pages
+  - 2.4 GHz analyzer (ESP32-S3 ESP-SDR receiver) and Drones Remote ID
+    (ESP32 receiver and/or built-in Bluetooth)
   - Optimized for Raspberry Pi Zero 2W / Pi 5 and M5Stack Cardputer Zero
